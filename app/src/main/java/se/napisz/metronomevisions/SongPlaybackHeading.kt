@@ -30,7 +30,7 @@ internal fun SongPlaybackHeading(
     songName: String,
     section: SongSection?,
     upcoming: SongSection?,
-    showUpcoming: Boolean,
+    flashUpcoming: Boolean,
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
 ) {
@@ -41,8 +41,8 @@ internal fun SongPlaybackHeading(
         Text(songName, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         if (section != null) {
             SectionNavigation(section.name, onPrevious, onNext)
-            if (showUpcoming) {
-                key(upcoming?.id) { UpcomingSection(upcoming) }
+            if (upcoming != null) {
+                key(upcoming.id) { UpcomingSection(upcoming, flashUpcoming) }
             }
         }
     }
@@ -72,8 +72,8 @@ private fun SectionStepButton(label: String, onClick: (() -> Unit)?, rotation: F
 }
 
 @Composable
-private fun UpcomingSection(section: SongSection?) {
-    val pulse = if (section != null) {
+private fun UpcomingSection(section: SongSection, flash: Boolean) {
+    val pulse = if (flash) {
         rememberInfiniteTransition(label = "Next section").animateFloat(
             initialValue = 1f,
             targetValue = 0.15f,
@@ -87,7 +87,7 @@ private fun UpcomingSection(section: SongSection?) {
         null
     }
     Text(
-        text = section?.let { stringResource(R.string.upcoming_section, it.name) }.orEmpty(),
+        text = stringResource(R.string.upcoming_section, section.name),
         modifier = Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
         color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.bodyMedium,

@@ -366,8 +366,12 @@ class MainActivity : ComponentActivity() {
                                 hasSections = sections.isNotEmpty(),
                                 editingSectionName = section?.name,
                                 playingSection = playingPosition?.current,
-                                upcomingSection = playingPosition?.upcoming?.takeIf { audibleBar != null && !isPaused },
-                                showUpcomingSection = sections.size > 1,
+                                upcomingSection = if (playingPosition != null && sections.size > 1) {
+                                    sections[(sectionIndex + 1) % sections.size]
+                                } else {
+                                    null
+                                },
+                                flashUpcomingSection = playingPosition?.upcoming != null && audibleBar != null && !isPaused,
                                 onPreviousSection = sections.getOrNull(sectionIndex - 1)?.let { previous ->
                                     { selectSection(previous, start = false) }
                                 },
@@ -520,7 +524,7 @@ private fun MetronomeScreen(
     editingSectionName: String? = null,
     playingSection: SongSection? = null,
     upcomingSection: SongSection? = null,
-    showUpcomingSection: Boolean = false,
+    flashUpcomingSection: Boolean = false,
     onPreviousSection: (() -> Unit)? = null,
     onNextSection: (() -> Unit)? = null,
     onEndLoop: (() -> Unit)? = null,
@@ -661,7 +665,11 @@ private fun MetronomeScreen(
                         } else {
                             stringResource(R.string.editing_section_metronome, editingSectionName)
                         }
-                        SectionNavigation(sectionTitle, onPreviousSection, onNextSection)
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
                         if (editingSectionName != null) {
                             TextButton(onClick = onEditSongSetup) { Text(stringResource(R.string.song_metronome)) }
                         }
@@ -695,7 +703,7 @@ private fun MetronomeScreen(
                                 it,
                                 playingSection,
                                 upcomingSection,
-                                showUpcomingSection,
+                                flashUpcomingSection,
                                 onPreviousSection,
                                 onNextSection,
                             )
