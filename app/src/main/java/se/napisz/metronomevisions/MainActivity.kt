@@ -10,6 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,8 +81,12 @@ import androidx.compose.ui.unit.dp
 import se.napisz.metronomevisions.ui.theme.MetronomeVisionsTheme
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import android.graphics.Color as AndroidColor
 
@@ -126,12 +137,15 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         audioManager = getSystemService(AudioManager::class.java)
-        metronomeAudio = MetronomeAudio(audioManager, resources)
+        val userClickStore = UserClickStore(this)
+        metronomeAudio = MetronomeAudio(audioManager, resources, userClickStore)
         volumeControlStream = AudioManager.STREAM_MUSIC
         val projectStore = ProjectStore(this)
         val standaloneStore = StandaloneSettingsStore(this)
         val playbackSettingsStore = PlaybackSettingsStore(this)
         setContent {
+            val userClicks by userClickStore.clicks.collectAsState()
+            var updatingClick by remember { mutableStateOf(false) }
             var playbackSettings by remember { mutableStateOf(playbackSettingsStore.load()) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var standalone by remember { mutableStateOf(standaloneStore.load()) }
@@ -158,17 +172,44 @@ class MainActivity : ComponentActivity() {
             val currentSongId = audibleSongId ?: songId
             val songIndex = project?.songs?.indexOfFirst { it.id == currentSongId }?.coerceAtLeast(0) ?: 0
             val song = project?.songs?.getOrNull(songIndex)
-            var editingSectionId by rememberSaveable(song?.id) { mutableStateOf<String?>(null) }
             val sections = song?.sections.orEmpty()
+            var editingSectionId by rememberSaveable(projectId, song?.id) {
+                mutableStateOf(sections.firstOrNull()?.id)
+            }
             val timeline = remember(sections) { SectionTimeline(sections) }
             val playingPosition = activePlayback?.let { timeline.positionAt(audibleBar ?: it.startBar) }
             val section = playingPosition?.current ?: sections.find { it.id == editingSectionId }
             val sectionIndex = sections.indexOfFirst { it.id == section?.id }
-            val setup = section?.setup ?: song?.setup ?: standalone
+            val setup = section?.setup ?: sections.firstOrNull()?.setup ?: song?.setup ?: standalone
             val sectionPager = rememberPagerState { if (song == null) 1 else 2 }
+            val canOpenSections = song != null
+            var showSectionsHint by rememberSaveable(projectId) { mutableStateOf(projectId != null) }
+            LaunchedEffect(projectId, canOpenSections, sectionPager.currentPage) {
+                if (showSectionsHint && canOpenSections) {
+                    if (sectionPager.currentPage == 0) delay(4_000)
+                    showSectionsHint = false
+                }
+            }
             val scope = rememberCoroutineScope()
             var addingSectionFrom by rememberSaveable(song?.id, stateSaver = SectionSetupSaver) {
                 mutableStateOf<MetronomeSetup?>(null)
+            }
+
+            fun updateUserClick(errorMessage: Int, update: () -> Unit) {
+                if (updatingClick) return
+                updatingClick = true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { update() }
+                        stopPlayback()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, errorMessage, Toast.LENGTH_SHORT).show()
+                    } finally {
+                        updatingClick = false
+                    }
+                }
             }
 
             fun showMetronome() {
@@ -219,7 +260,6 @@ class MainActivity : ComponentActivity() {
             fun selectSection(selected: SongSection, start: Boolean) {
                 val currentSong = checkNotNull(song)
                 val startBar = timeline.startBarAt(sections.indexOf(selected))
-                editingSectionId = selected.id
                 when {
                     isPaused && start -> play(currentSong.playbackPlan(), startBar)
                     hasPlayback -> {
@@ -234,7 +274,6 @@ class MainActivity : ComponentActivity() {
                 val currentSong = checkNotNull(song)
                 val destination = if (sections.size > 1) {
                     val nextIndex = (sectionIndex + 1) % sections.size
-                    editingSectionId = sections[nextIndex].id
                     PlaybackStart(currentSong.playbackPlan(), timeline.startBarAt(nextIndex))
                 } else {
                     null
@@ -253,6 +292,8 @@ class MainActivity : ComponentActivity() {
                 if (!sameStructure) {
                     val index = updated.indexOfFirst { it.id == section?.id }
                     play(updatedSong.playbackPlan(), SectionTimeline(updated).startBarAt(index), initiallyPaused = isPaused)
+                } else {
+                    metronomeAudio.update(updatedSong.playbackPlan())
                 }
             }
 
@@ -260,6 +301,7 @@ class MainActivity : ComponentActivity() {
                 if (updated == setup) return
                 if (song != null) {
                     val updatedSong = if (section == null) {
+                        if (sections.isNotEmpty()) return
                         song.copy(setup = updated)
                     } else {
                         song.copy(sections = sections.map {
@@ -287,6 +329,14 @@ class MainActivity : ComponentActivity() {
                 if (showSettings) {
                     SettingsScreen(
                         settings = playbackSettings,
+                        userClicks = userClicks,
+                        updatingClick = updatingClick,
+                        onImportClick = { slot, uri ->
+                            updateUserClick(R.string.user_sound_import_failed) { userClickStore.importClick(slot, uri) }
+                        },
+                        onRemoveClick = { slot ->
+                            updateUserClick(R.string.user_sound_remove_failed) { userClickStore.remove(slot) }
+                        },
                         onSettingsChange = {
                             playbackSettings = it
                             playbackSettingsStore.save(it)
@@ -345,10 +395,12 @@ class MainActivity : ComponentActivity() {
                         if (page == 1 && song != null) {
                             SectionManagerScreen(
                                 song = song,
+                                activity = this@MainActivity,
                                 backEnabled = sectionPager.currentPage == 1,
                                 onBack = ::showMetronome,
                                 onAdd = { addingSectionFrom = setup },
                                 onSectionsChange = ::updateSections,
+                                onStopMetronome = ::stopPlayback,
                                 onPlaySection = { selected ->
                                     selectSection(selected, start = true)
                                     showMetronome()
@@ -363,7 +415,8 @@ class MainActivity : ComponentActivity() {
                             MetronomeScreen(
                                 setup = setup,
                                 songName = song?.name,
-                                hasSections = sections.isNotEmpty(),
+                                showSectionsHint = showSectionsHint && canOpenSections,
+                                firstSectionName = sections.firstOrNull()?.name,
                                 editingSectionName = section?.name,
                                 playingSection = playingPosition?.current,
                                 upcomingSection = if (playingPosition != null && sections.size > 1) {
@@ -378,7 +431,7 @@ class MainActivity : ComponentActivity() {
                                 onNextSection = sections.getOrNull(sectionIndex + 1)?.let { next ->
                                     { selectSection(next, start = false) }
                                 },
-                                onEditSongSetup = { editingSectionId = null },
+                                onFinishSectionEdit = { editingSectionId = null },
                                 onEndLoop = if (!isPaused && section != null && hasPlayback && section.repeats == null) {
                                     ::endLoop
                                 } else {
@@ -401,6 +454,7 @@ class MainActivity : ComponentActivity() {
                                 onBpmChange = { updateSetup(setup.copy(bpm = it)) },
                                 onTempoNoteChange = { updateSetup(setup.copy(tempoNote = it)) },
                                 onSoundChange = { updateSetup(setup.copy(sound = it)) },
+                                userSoundAvailable = userClicks.available,
                                 onBeatsPerBarChange = { count ->
                                     updateSetup(setup.copy(rhythm = List(count) { setup.rhythm.getOrNull(it) ?: Beat.REGULAR }))
                                 },
@@ -520,7 +574,8 @@ class MainActivity : ComponentActivity() {
 private fun MetronomeScreen(
     setup: MetronomeSetup,
     songName: String? = null,
-    hasSections: Boolean = false,
+    showSectionsHint: Boolean = false,
+    firstSectionName: String? = null,
     editingSectionName: String? = null,
     playingSection: SongSection? = null,
     upcomingSection: SongSection? = null,
@@ -528,7 +583,7 @@ private fun MetronomeScreen(
     onPreviousSection: (() -> Unit)? = null,
     onNextSection: (() -> Unit)? = null,
     onEndLoop: (() -> Unit)? = null,
-    onEditSongSetup: () -> Unit = {},
+    onFinishSectionEdit: () -> Unit = {},
     projectName: String? = null,
     playback: StateFlow<BeatFrame?>?,
     isPaused: Boolean = false,
@@ -538,6 +593,7 @@ private fun MetronomeScreen(
     onBpmChange: (Int) -> Unit,
     onTempoNoteChange: (NoteValue) -> Unit,
     onSoundChange: (ClickSound) -> Unit,
+    userSoundAvailable: Boolean = false,
     onBeatsPerBarChange: (Int) -> Unit,
     onBeatClick: (Int) -> Unit,
     onNoteValueChange: (NoteValue) -> Unit,
@@ -575,6 +631,9 @@ private fun MetronomeScreen(
                 ) {
                     if (playbackError) {
                         Text(stringResource(R.string.audio_error), color = MaterialTheme.colorScheme.error)
+                    }
+                    AnimatedVisibility(visible = showSectionsHint) {
+                        SectionsSwipeHint()
                     }
                     if (onEndLoop != null) {
                         FilledTonalButton(
@@ -658,20 +717,31 @@ private fun MetronomeScreen(
                     )
                     return@Column
                 }
-                if (!isPlaying && hasSections) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val sectionTitle = if (editingSectionName == null) {
-                            stringResource(R.string.song_setup_title)
-                        } else {
-                            stringResource(R.string.editing_section_metronome, editingSectionName)
+                if (!isPlaying && firstSectionName != null && editingSectionName == null) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        songName?.let {
+                            Text(it, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         }
                         Text(
-                            text = sectionTitle,
+                            firstSectionName,
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
                         )
-                        if (editingSectionName != null) {
-                            TextButton(onClick = onEditSongSetup) { Text(stringResource(R.string.song_metronome)) }
+                    }
+                    return@Column
+                }
+                if (!isPlaying && editingSectionName != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(R.string.editing_section_metronome, editingSectionName),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = onFinishSectionEdit) {
+                            Text(stringResource(R.string.finish_section_edit))
                         }
                     }
                 }
@@ -686,6 +756,7 @@ private fun MetronomeScreen(
                         onBpmChange,
                         onTempoNoteChange,
                         onSoundChange,
+                        userSoundAvailable,
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -717,6 +788,34 @@ private fun MetronomeScreen(
 }
 
 @Composable
+private fun SectionsSwipeHint() {
+    val arrowsOffset by rememberInfiniteTransition(label = "Section swipe hint").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "Arrow offset",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "<<<",
+            modifier = Modifier
+                .graphicsLayer { translationX = -6.dp.toPx() * arrowsOffset }
+                .clearAndSetSemantics {},
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = stringResource(R.string.sections_swipe_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
 private fun SongNavigationButton(arrow: String, description: String, onClick: (() -> Unit)?) {
     FilledTonalButton(
         onClick = { onClick?.invoke() },
@@ -736,6 +835,7 @@ private fun TempoControl(
     onBpmChange: (Int) -> Unit,
     onTempoNoteChange: (NoteValue) -> Unit,
     onSoundChange: (ClickSound) -> Unit,
+    userSoundAvailable: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val decreaseLabel = stringResource(R.string.decrease_bpm)
@@ -793,7 +893,7 @@ private fun TempoControl(
             ) {
                 Text("+", Modifier.clearAndSetSemantics {})
             }
-            ClickSoundPicker(sound, onSoundChange)
+            ClickSoundPicker(sound, userSoundAvailable, onSoundChange)
         }
     }
 }

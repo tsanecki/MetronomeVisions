@@ -21,10 +21,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
 @Composable
-internal fun ClickSoundPicker(sound: ClickSound, onSoundChange: (ClickSound) -> Unit) {
+internal fun ClickSoundPicker(
+    sound: ClickSound,
+    userSoundAvailable: Boolean,
+    onSoundChange: (ClickSound) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val currentSound = stringResource(sound.labelId)
+    val effectiveSound = if (sound == ClickSound.USER && !userSoundAvailable) ClickSound.MECHANICAL else sound
+    val currentSound = stringResource(effectiveSound.labelId)
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(
@@ -39,8 +44,9 @@ internal fun ClickSoundPicker(sound: ClickSound, onSoundChange: (ClickSound) -> 
             containerColor = colors.surface,
         ) {
             ClickSound.entries.forEach { option ->
-                val isSelected = option == sound
+                val isSelected = option == effectiveSound
                 DropdownMenuItem(
+                    enabled = option != ClickSound.USER || userSoundAvailable,
                     text = { Text(stringResource(option.labelId)) },
                     onClick = {
                         onSoundChange(option)

@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +117,7 @@ internal fun ProjectControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.projects_menu_title),
+                            text = stringResource(R.string.main_menu),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.headlineMedium,
                         )
@@ -133,6 +134,7 @@ internal fun ProjectControls(
                             )
                         }
                     }
+                    DrawerSectionTitle(R.string.projects_menu_title)
                     ProjectMenuItem(R.string.new_project) {
                         closeDrawer { dialog = ProjectDialog.NEW_PROJECT }
                     }
@@ -170,9 +172,7 @@ internal fun ProjectControls(
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    ProjectMenuItem(R.string.settings_title) {
-                        closeDrawer(onOpenSettings)
-                    }
+                    DrawerSectionTitle(R.string.settings_title) { closeDrawer(onOpenSettings) }
                 }
             }
         },
@@ -377,6 +377,25 @@ internal fun ProjectControls(
         }
 
         null -> Unit
+    }
+}
+
+@Composable
+private fun DrawerSectionTitle(@StringRes label: Int, onClick: (() -> Unit)? = null) {
+    val interaction = if (onClick == null) {
+        Modifier.semantics { heading() }
+    } else {
+        Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp)
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().then(interaction).padding(vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

@@ -20,17 +20,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class MetronomeAudio(private val audioManager: AudioManager, resources: Resources) {
+internal class MetronomeAudio(
+    private val audioManager: AudioManager,
+    resources: Resources,
+    private val userClickStore: UserClickStore,
+) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "MetronomeAudio") }
 
     private var decodedClicks: Map<ClickSound, DecodedClick> = emptyMap()
     private var preparedClicks: Map<ClickSound, ClickSamples> = emptyMap()
     private var preparedSampleRate = 0
+    private var preparedUserClicks: UserClicks? = null
 
     init {
         // Decode before starting the audio track, while the worker still has normal priority.
-        worker.execute { decodedClicks = decodeClickSounds(resources) }
+        worker.execute {
+            userClickStore.load()
+            decodedClicks = decodeClickSounds(resources)
+        }
     }
 
     @Volatile
@@ -206,9 +214,17 @@ internal class MetronomeAudio(private val audioManager: AudioManager, resources:
     }
 
     private fun clicksForRate(sampleRate: Int): Map<ClickSound, ClickSamples> {
+        val userClicks = userClickStore.clicks.value
         if (preparedSampleRate != sampleRate) {
             preparedClicks = decodedClicks.mapValues { (_, clip) -> clip.prepare(sampleRate) }
             preparedSampleRate = sampleRate
+            preparedUserClicks = null
+        }
+        if (preparedUserClicks !== userClicks) {
+            val custom = userClicks.prepare(sampleRate)
+            preparedClicks = if (custom == null) preparedClicks - ClickSound.USER
+                else preparedClicks + (ClickSound.USER to custom)
+            preparedUserClicks = userClicks
         }
         return preparedClicks
     }

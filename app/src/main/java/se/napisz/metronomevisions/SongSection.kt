@@ -5,6 +5,7 @@ internal data class SongSection(
     val name: String,
     val repeats: Int?,
     val setup: MetronomeSetup,
+    val cue: SectionCue? = null,
 ) {
     init {
         require(repeats == null || repeats > 0)

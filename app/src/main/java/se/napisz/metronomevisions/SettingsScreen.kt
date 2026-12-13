@@ -1,5 +1,6 @@
 package se.napisz.metronomevisions
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun SettingsScreen(
     settings: PlaybackSettings,
+    userClicks: UserClicks,
+    updatingClick: Boolean,
+    onImportClick: (UserClickSlot, Uri) -> Unit,
+    onRemoveClick: (UserClickSlot) -> Unit,
     onSettingsChange: (PlaybackSettings) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -77,6 +82,8 @@ internal fun SettingsScreen(
                     stringResource(R.string.settings_song_transition),
                     settings.songTransition,
                 ) { onSettingsChange(settings.copy(songTransition = it)) }
+                HorizontalDivider()
+                UserClickSettings(userClicks, updatingClick, onImportClick, onRemoveClick)
             }
         }
     }

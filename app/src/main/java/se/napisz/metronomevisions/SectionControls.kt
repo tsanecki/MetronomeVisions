@@ -1,5 +1,6 @@
 package se.napisz.metronomevisions
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,15 +49,20 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun SectionManagerScreen(
     song: MetronomeSong,
+    activity: ComponentActivity,
     backEnabled: Boolean,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onSectionsChange: (List<SongSection>) -> Unit,
     onEditMetronome: (String) -> Unit,
     onPlaySection: (SongSection) -> Unit,
+    onStopMetronome: () -> Unit,
 ) {
     var editingId by rememberSaveable(song.id) { mutableStateOf<String?>(null) }
     val sections = song.sections
+    val cues = rememberSectionCueActions(activity, song, onStopMetronome) { id, cue ->
+        onSectionsChange(sections.map { if (it.id == id) it.copy(cue = cue) else it })
+    }
 
     fun moveSection(from: Int, to: Int) {
         if (to !in sections.indices) return
@@ -118,8 +124,21 @@ internal fun SectionManagerScreen(
                         onMoveUp = { moveSection(index, index - 1) },
                         onMoveDown = { moveSection(index, index + 1) },
                         onEdit = { editingId = section.id },
-                        onEditMetronome = { onEditMetronome(section.id) },
-                        onPlay = { onPlaySection(section) },
+                        onEditMetronome = {
+                            cues.stopPreview()
+                            onEditMetronome(section.id)
+                        },
+                        onPlay = {
+                            cues.stopPreview()
+                            onPlaySection(section)
+                        },
+                        onRecordCue = { cues.record(section) },
+                        onPreviewCue = { cues.preview(section) },
+                        isPreviewingCue = cues.previewingId == section.id,
+                        onDeleteCue = {
+                            if (cues.previewingId == section.id) cues.stopPreview()
+                            onSectionsChange(sections.map { if (it.id == section.id) it.copy(cue = null) else it })
+                        },
                     )
                 }
             }
@@ -161,6 +180,10 @@ private fun SectionRow(
     onEdit: () -> Unit,
     onEditMetronome: () -> Unit,
     onPlay: () -> Unit,
+    onRecordCue: () -> Unit,
+    onPreviewCue: () -> Unit,
+    isPreviewingCue: Boolean,
+    onDeleteCue: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -206,8 +229,38 @@ private fun SectionRow(
                 )
             }
         }
-        TextButton(onClick = onEditMetronome, modifier = Modifier.padding(start = 4.dp)) {
-            Text(stringResource(R.string.edit_section_metronome))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(onClick = onEditMetronome, modifier = Modifier.weight(1f, fill = false)) {
+                Text(stringResource(R.string.edit_section_metronome))
+            }
+            if (section.cue == null) {
+                IconButton(onClick = onRecordCue) {
+                    Icon(
+                        painterResource(R.drawable.ic_cue_mic),
+                        stringResource(R.string.cue_record, section.name),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                Row {
+                    IconButton(onClick = onPreviewCue) {
+                        Icon(
+                            painterResource(if (isPreviewingCue) R.drawable.ic_stop else R.drawable.ic_play),
+                            stringResource(if (isPreviewingCue) R.string.cue_preview_stop else R.string.cue_preview, section.name),
+                        )
+                    }
+                    IconButton(onClick = onDeleteCue) {
+                        Icon(
+                            painterResource(R.drawable.ic_cue_delete),
+                            stringResource(R.string.cue_delete, section.name),
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -4,7 +4,7 @@
     "type": "APK",
     "kind": "Directory"
   },
-  "applicationId": "com.example.metronomevisions",
+  "applicationId": "se.napisz.metronomevisions",
   "variantName": "release",
   "elements": [
     {

@@ -12,6 +12,18 @@ import kotlin.math.sin
 
 class ClickRendererTest {
     @Test
+    fun trimsOnlyTheEdgesOfASectionRecording() {
+        val samples = ShortArray(1_600)
+        samples.fill(1_000, 480, 640)
+        samples.fill(-1_000, 960, 1_120)
+
+        val trimmed = checkNotNull(trimCueSilence(samples, samples.size))
+
+        assertTrue(trimmed.contentEquals(samples.copyOfRange(160, 1_440)))
+        assertNull(trimCueSilence(ShortArray(1_600), 1_600))
+    }
+
+    @Test
     fun baseNoteAndMeterDetermineFractionalClickRate() {
         val setup = MetronomeSetup(bpm = 31, noteValue = NoteValue.HALF, tempoNote = NoteValue.SIXTEENTH)
         val beats = mutableListOf<BeatFrame>()

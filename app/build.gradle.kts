@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.metronomevisions"
+        applicationId = "se.napisz.metronomevisions"
         minSdk = 25
         targetSdk = 37
         versionCode = 1

@@ -189,9 +189,9 @@ class ProjectWorkflowTest {
             tap("Mianownik metrum, 4")
             tap("8")
             awaitNode("Mianownik metrum, 8")
-            tap("Wróć do ustawień utworu")
-            awaitNode("121 BPM")
-            awaitNode("Mianownik metrum, 4")
+            tap("Zakończ edycję")
+            awaitAbsent("122 BPM")
+            awaitAbsent("Mianownik metrum, 4")
             swipeSections(open = true)
             awaitNode("Wróć do utworu")
             clickSectionAction("Dodaj sekcję")
@@ -210,21 +210,25 @@ class ProjectWorkflowTest {
             awaitNode("Most")
 
             swipeSections(open = false)
-            awaitNode("Liczba uderzeń w takcie, 4")
+            awaitAbsent("Wróć do utworu")
+            awaitAbsent("Liczba uderzeń w takcie, 4")
             tap("Uruchom metronom")
             awaitNode("Most")
-            awaitNode("121 BPM")
+            awaitNode("122 BPM")
             awaitNode("Następna sekcja • Zwrotka")
             awaitNode("Zwrotka")
             awaitNode("122 BPM")
             tap("Zatrzymaj metronom")
         }
 
-        val sections = store.load().single { it.name == projectName }.songs.single().sections
-        assertEquals(listOf("Most" to 2, "Zwrotka" to 2), sections.map { it.name to it.repeats })
-        val copied = MetronomeSetup(bpm = 121, rhythm = List(4) { Beat.REGULAR }, sound = ClickSound.BELL)
-        assertEquals(copied, sections[0].setup)
-        assertEquals(copied.copy(bpm = 122, noteValue = NoteValue.EIGHTH), sections[1].setup)
+        val saved = store.load().single { it.name == projectName }.songs.single()
+        assertEquals(listOf("Most" to 2, "Zwrotka" to 2), saved.sections.map { it.name to it.repeats })
+        val initialSetup = MetronomeSetup(bpm = 121, rhythm = List(4) { Beat.REGULAR }, sound = ClickSound.BELL)
+        assertEquals(initialSetup, saved.setup)
+        assertEquals(
+            List(2) { initialSetup.copy(bpm = 122, noteValue = NoteValue.EIGHTH) },
+            saved.sections.map { it.setup },
+        )
     }
 
     @Test

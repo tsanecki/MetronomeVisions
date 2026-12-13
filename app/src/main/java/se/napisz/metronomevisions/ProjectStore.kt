@@ -24,6 +24,12 @@ internal data class MetronomeSong(
                 if (sections.isEmpty()) songSettings else sectionSettings[timeline.indexAt(barIndex)]
 
             override fun nextBarAfter(barIndex: Long): Long = timeline.nextBarAfter(barIndex)
+
+            override fun cueAt(barIndex: Long): ShortArray? =
+                if (sections.isEmpty()) null else sections[timeline.indexAt(barIndex)].cue?.samples
+
+            override fun cueBeforeNextSection(barIndex: Long): ShortArray? =
+                timeline.positionAt(barIndex)?.upcoming?.cue?.samples
         }
     }
 }
@@ -56,15 +62,16 @@ internal object ProjectJson {
     fun encode(project: MetronomeProject): JSONObject {
         val songs = JSONArray()
         project.songs.forEach { song ->
-            songs.put(
-                encodeSetup(song.setup)
-                    .put("id", song.id)
-                    .put("name", song.name)
-                    .put("sections", encodeSections(song.sections)),
-            )
+            songs.put(encodeSong(song))
         }
         return JSONObject().put("name", project.name).put("songs", songs)
     }
+
+    fun encodeSong(song: MetronomeSong, cuePath: ((Int) -> String)? = null): JSONObject =
+        encodeSetup(song.setup)
+            .put("id", song.id)
+            .put("name", song.name)
+            .put("sections", encodeSections(song.sections, cuePath))
 
     fun encodeSetup(setup: MetronomeSetup): JSONObject = JSONObject()
         .put("bpm", setup.bpm)
@@ -91,20 +98,27 @@ internal object ProjectJson {
         return MetronomeSetup(bpm, noteValue, rhythm, tempoNote, ClickSound.fromStoredName(item.optString("sound")))
     }
 
-    private fun encodeSections(sections: List<SongSection>): JSONArray {
+    private fun encodeSections(sections: List<SongSection>, cuePath: ((Int) -> String)?): JSONArray {
         val array = JSONArray()
-        sections.forEach { section ->
-            array.put(
-                JSONObject().put("id", section.id).put("name", section.name)
-                    .put("repeats", section.repeats ?: 1)
-                    .put("looped", section.repeats == null)
-                    .put("setup", encodeSetup(section.setup)),
-            )
+        sections.forEachIndexed { index, section ->
+            val item = JSONObject().put("id", section.id).put("name", section.name)
+                .put("repeats", section.repeats ?: 1)
+                .put("looped", section.repeats == null)
+                .put("setup", encodeSetup(section.setup))
+            section.cue?.let { cue ->
+                if (cuePath == null) item.put("cuePcm16", cue.encoded)
+                else item.put("cue", cuePath(index))
+            }
+            array.put(item)
         }
         return array
     }
 
-    private fun decodeSections(items: JSONArray, songSetup: MetronomeSetup): List<SongSection> {
+    private fun decodeSections(
+        items: JSONArray,
+        songSetup: MetronomeSetup,
+        readCue: (JSONObject) -> SectionCue?,
+    ): List<SongSection> {
         val ids = mutableSetOf<String>()
         return List(items.length()) { index ->
             val item = items.getJSONObject(index)
@@ -115,30 +129,42 @@ internal object ProjectJson {
                 throw JSONException("Invalid section $index")
             }
             val setup = if (item.has("setup")) decodeSetup(item.getJSONObject("setup")) else songSetup
-            SongSection(id, name, repeats.takeUnless { item.optBoolean("looped") }, setup)
+            val cue = readCue(item)
+            SongSection(id, name, repeats.takeUnless { item.optBoolean("looped") }, setup, cue)
+        }
+    }
+
+    fun decodeSong(item: JSONObject, readCue: (JSONObject) -> SectionCue? = ::readInlineCue): MetronomeSong {
+        val songId = item.getString("id")
+        val name = item.getString("name")
+        if (songId.isBlank() || name.isBlank()) throw JSONException("Invalid song")
+        val setup = decodeSetup(item)
+        val sections = if (item.has("sections")) {
+            decodeSections(item.getJSONArray("sections"), setup, readCue)
+        } else {
+            emptyList()
+        }
+        return MetronomeSong(songId, name, setup, sections)
+    }
+
+    private fun readInlineCue(item: JSONObject): SectionCue? {
+        if (!item.has("cuePcm16")) return null
+        return try {
+            SectionCue.fromEncoded(item.getString("cuePcm16"))
+        } catch (_: IllegalArgumentException) {
+            throw JSONException("Invalid section recording")
         }
     }
 
     fun decode(id: String, json: JSONObject): MetronomeProject {
         val items = json.getJSONArray("songs")
-        val songIds = mutableSetOf<String>()
-        val songs = List(items.length()) { index ->
-            val item = items.getJSONObject(index)
-            val songId = item.getString("id")
-            val name = item.getString("name")
-            if (songId.isBlank() || !songIds.add(songId) || name.isBlank()) {
-                throw JSONException("Invalid song $index")
-            }
-            val setup = decodeSetup(item)
-            val sections = if (item.has("sections")) {
-                decodeSections(item.getJSONArray("sections"), setup)
-            } else {
-                emptyList()
-            }
-            MetronomeSong(songId, name, setup, sections)
-        }
-        val name = json.getString("name")
+        val songs = List(items.length()) { index -> decodeSong(items.getJSONObject(index)) }
+        return project(id, json.getString("name"), songs)
+    }
+
+    fun project(id: String, name: String, songs: List<MetronomeSong>): MetronomeProject {
         if (name.isBlank()) throw JSONException("Project name is empty")
+        if (songs.map { it.id }.toSet().size != songs.size) throw JSONException("Duplicate song ID")
         return MetronomeProject(id, name, songs)
     }
 }

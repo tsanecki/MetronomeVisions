@@ -24,6 +24,8 @@ internal fun interface PlaybackPlan {
     val songId: String? get() = null
     fun settingsAt(barIndex: Long): MetronomeSettings
     fun nextBarAfter(barIndex: Long): Long = barIndex + 1
+    fun cueAt(barIndex: Long): ShortArray? = null
+    fun cueBeforeNextSection(barIndex: Long): ShortArray? = null
 }
 
 internal data class PlaybackStart(val plan: PlaybackPlan, val barIndex: Long = 0L)
@@ -95,6 +97,10 @@ internal class ClickRenderer(
     private var beatsPerBar = 0
     private var plan = initialPlan
     private var pendingTransition: BarTransition? = null
+    private var cueSamples: ShortArray? = null
+    private var cueOffset = 0.0
+    private var cueStep = 0.0
+    private val naturalCueStep = CUE_SAMPLE_RATE.toDouble() / sampleRate
     var endFrame: Long? = null
         private set
 
@@ -108,6 +114,13 @@ internal class ClickRenderer(
 
     fun queueTransition(transition: BarTransition) {
         pendingTransition = transition
+        val beatsAfterNext = if (beatInBar == 0) 0 else beatsPerBar - beatInBar
+        val framesLeft = nextBeat - frame + beatsAfterNext * scheduledFramesPerBeat
+        if (framesLeft >= 1.0) {
+            val destination = transition.destination
+            val cue = destination?.plan?.cueAt(destination.barIndex)
+            if (cue !== cueSamples) beginCue(cue, framesLeft)
+        }
     }
 
     fun render(output: ShortArray, plan: PlaybackPlan) {
@@ -151,10 +164,14 @@ internal class ClickRenderer(
                 scheduledFramesPerBeat = sampleRate * 60.0 / settings.bpm
                 val useShortClick = scheduledFramesPerBeat < regularClick.size
                 val samples = clickSounds[settings.sound]
+                    ?: clickSounds[ClickSound.MECHANICAL].takeIf { settings.sound == ClickSound.USER }
                 if (beatsPerBar != beats.size) {
                     if (beatInBar != 0) barIndex++
                     beatsPerBar = beats.size
                     beatInBar = 0
+                }
+                if (beatInBar == 0) {
+                    beginCue(currentPlan.cueBeforeNextSection(barIndex), scheduledFramesPerBeat * beatsPerBar)
                 }
                 val beat = beats[beatInBar]
                 soundingBarIndex = barIndex
@@ -173,9 +190,26 @@ internal class ClickRenderer(
                 nextBeatFrame = nextBeat.roundToLong()
                 limitClick(nextBeatFrame - frame)
             }
-            output[index] = nextSample()
+            output[index] = mixCue(nextSample())
             frame++
         }
+    }
+
+    private fun beginCue(samples: ShortArray?, framesAvailable: Double) {
+        cueSamples = samples
+        cueOffset = 0.0
+        cueStep = maxOf(naturalCueStep, (samples?.size ?: 0) / framesAvailable)
+    }
+
+    private fun mixCue(click: Short): Short {
+        val samples = cueSamples ?: return click
+        val left = cueOffset.toInt()
+        if (left >= samples.size) return click
+        val right = minOf(left + 1, samples.lastIndex)
+        val voice = samples[left] + (samples[right] - samples[left]) * (cueOffset - left)
+        cueOffset += cueStep
+        return (voice + click * 0.45).toInt()
+            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
     }
 
     private fun limitClick(remainingFrames: Long) {
