@@ -168,7 +168,7 @@ class ClickRendererTest {
     fun loopKeepsItsBarUntilAQueuedExitAtTheNextDownbeat() {
         val setup = MetronomeSetup(rhythm = defaultBeats(2))
         val sections = listOf(
-            SongSection("loop", "Loop", null, setup),
+            SongSection("loop", "Loop", 7, setup, looped = true),
             SongSection("next", "Next", 2, setup.copy(rhythm = listOf(Beat.REST))),
         )
         val song = MetronomeSong("song", "Song", setup, sections)

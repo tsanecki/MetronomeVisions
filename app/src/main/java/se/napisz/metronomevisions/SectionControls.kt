@@ -149,9 +149,9 @@ internal fun SectionManagerScreen(
         SectionEditorDialog(
             section = section,
             onDismiss = { editingId = null },
-            onSave = { name, repeats ->
+            onSave = { name, repeats, looped ->
                 onSectionsChange(sections.map {
-                    if (it.id == section.id) it.copy(name = name, repeats = repeats) else it
+                    if (it.id == section.id) it.copy(name = name, repeats = repeats, looped = looped) else it
                 })
                 editingId = null
             },
@@ -203,8 +203,8 @@ private fun SectionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = section.repeats?.let { stringResource(R.string.section_bars, it) }
-                        ?: stringResource(R.string.looped_section),
+                    text = if (section.looped) stringResource(R.string.looped_section)
+                        else stringResource(R.string.section_bars, section.repeats),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -269,14 +269,14 @@ private fun SectionRow(
 internal fun SectionEditorDialog(
     section: SongSection? = null,
     onDismiss: () -> Unit,
-    onSave: (String, Int?) -> Unit,
+    onSave: (String, Int, Boolean) -> Unit,
 ) {
     var name by rememberSaveable(section?.id) { mutableStateOf(section?.name.orEmpty()) }
     var repeats by rememberSaveable(section?.id) { mutableStateOf((section?.repeats ?: 1).toString()) }
-    var looped by rememberSaveable(section?.id) { mutableStateOf(section != null && section.repeats == null) }
+    var looped by rememberSaveable(section?.id) { mutableStateOf(section?.looped == true) }
     val count = repeats.trim().toIntOrNull()?.takeIf { it > 0 }
     val invalidCount = repeats.isNotBlank() && count == null
-    val canSave = name.isNotBlank() && (looped || count != null)
+    val canSave = name.isNotBlank() && count != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -299,27 +299,25 @@ internal fun SectionEditorDialog(
                     Text(stringResource(R.string.loop_section))
                     Switch(checked = looped, onCheckedChange = null)
                 }
-                if (!looped) {
-                    OutlinedTextField(
-                        value = repeats,
-                        onValueChange = { repeats = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.section_repeat_count)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = invalidCount,
-                        supportingText = if (invalidCount) {
-                            { Text(stringResource(R.string.section_repeat_count_error)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                    )
-                }
+                OutlinedTextField(
+                    value = repeats,
+                    onValueChange = { repeats = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.section_repeat_count)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = invalidCount,
+                    supportingText = when {
+                        invalidCount -> { { Text(stringResource(R.string.section_repeat_count_error)) } }
+                        looped -> { { Text(stringResource(R.string.loop_repeat_count_hint)) } }
+                        else -> null
+                    },
+                    singleLine = true,
+                )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name.trim(), if (looped) null else count) },
+                onClick = { if (count != null) onSave(name.trim(), count, looped) },
                 enabled = canSave,
             ) { Text(stringResource(R.string.save_section)) }
         },

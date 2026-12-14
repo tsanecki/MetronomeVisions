@@ -1,8 +1,16 @@
 package se.napisz.metronomevisions
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.graphics.Rect
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
+import android.os.PowerManager
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
@@ -10,6 +18,7 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Before
@@ -18,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class ProjectWorkflowTest {
@@ -358,6 +368,7 @@ class ProjectWorkflowTest {
             awaitNode("Wróć do utworu")
             clickSectionAction("Edytuj sekcję Zapętlona")
             clickSectionAction("Zapętl sekcję")
+            setText(1, "7")
             clickSectionAction("Zapisz sekcję")
             awaitNode("Pętla")
             clickSectionAction("Zapętlona")
@@ -375,7 +386,85 @@ class ProjectWorkflowTest {
         }
 
         val saved = store.load().single { it.name == projectName }
-        assertEquals(null, saved.songs.first().sections.first().repeats)
+        val loop = saved.songs.first().sections.first()
+        assertTrue(loop.looped)
+        assertEquals(7, loop.repeats)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun systemMediaControlsCanPauseResumeAndStopWhileTheScreenIsOff() {
+        StandaloneSettingsStore(context).save(MetronomeSetup(sound = ClickSound.SILENCE))
+        val boundService = AtomicReference<MetronomePlaybackService>()
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                boundService.set((binder as MetronomePlaybackService.LocalBinder).service)
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {
+                boundService.set(null)
+            }
+        }
+        assertTrue(context.bindService(
+            Intent(context, MetronomePlaybackService::class.java), connection, Context.BIND_AUTO_CREATE,
+        ))
+        val power = context.getSystemService(PowerManager::class.java)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val service = await("usługa metronomu") { boundService.get() }
+                clickSectionAction("Uruchom metronom")
+                val playing = await("odtwarzanie") { service.state.value.playback }
+                await("pierwsze uderzenie") { playing.beats.value }
+                automation.adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL")
+                try {
+                    val sessions = context.getSystemService(MediaSessionManager::class.java)
+                    val controller = await("sesja multimedialna metronomu") {
+                        sessions.getActiveSessions(null).find { it.packageName == context.packageName }
+                    }
+                    val state = await("stan odtwarzania sesji") { controller.playbackState }
+                    assertEquals(PlaybackState.STATE_PLAYING, state.state)
+                    assertTrue(state.actions and PlaybackState.ACTION_STOP != 0L)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        assertTrue(state.customActions.any { it.action == "se.napisz.metronomevisions.STOP" })
+                    }
+
+                    runDeviceCommand("input keyevent KEYCODE_SLEEP")
+                    await("wyłączony ekran") { true.takeIf { !power.isInteractive } }
+                    val initialFrame = checkNotNull(playing.beats.value).frame
+                    await("kolejne uderzenie przy wyłączonym ekranie") {
+                        playing.beats.value?.takeIf { beat -> beat.frame > initialFrame }
+                    }
+
+                    controller.transportControls.pause()
+                    await("pauza z poziomu systemu") { true.takeIf { service.state.value.isPaused } }
+                    SystemClock.sleep(250)
+                    val pausedFrame = checkNotNull(playing.beats.value).frame
+                    SystemClock.sleep(600)
+                    assertEquals(pausedFrame, playing.beats.value?.frame)
+                    controller.transportControls.play()
+                    await("wznowienie z poziomu systemu") {
+                        playing.beats.value?.takeIf { beat -> beat.frame > pausedFrame }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        controller.transportControls.sendCustomAction("se.napisz.metronomevisions.STOP", null)
+                    } else {
+                        controller.transportControls.stop()
+                    }
+                    await("zatrzymanie z poziomu systemu") { true.takeIf { service.state.value.playback == null } }
+                } finally {
+                    automation.dropShellPermissionIdentity()
+                    runDeviceCommand("input keyevent KEYCODE_WAKEUP")
+                    runDeviceCommand("wm dismiss-keyguard")
+                    instrumentation.runOnMainSync { service.stop() }
+                }
+            }
+        } finally {
+            context.unbindService(connection)
+        }
+    }
+
+    private fun runDeviceCommand(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes() }
     }
 
     @Test

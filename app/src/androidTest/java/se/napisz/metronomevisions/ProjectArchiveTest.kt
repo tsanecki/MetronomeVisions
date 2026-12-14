@@ -31,9 +31,11 @@ class ProjectArchiveTest {
                     MetronomeSetup(137, NoteValue.EIGHTH, listOf(Beat.REST, Beat.ACCENT), NoteValue.WHOLE, ClickSound.WOODBLOCK),
                     sections = listOf(
                         SongSection("verse", "Zwrotka", 4, MetronomeSetup()),
-                        SongSection("chorus", "Refren", null, MetronomeSetup(
-                            95, NoteValue.SIXTEENTH, listOf(Beat.REST, Beat.ACCENT), NoteValue.HALF, ClickSound.BELL,
-                        )),
+                        SongSection(
+                            "chorus", "Refren", 7,
+                            MetronomeSetup(95, NoteValue.SIXTEENTH, listOf(Beat.REST, Beat.ACCENT), NoteValue.HALF, ClickSound.BELL),
+                            looped = true,
+                        ),
                     ),
                 ),
                 MetronomeSong("two", "Finał", MetronomeSetup(80, NoteValue.HALF)),
@@ -56,6 +58,7 @@ class ProjectArchiveTest {
         val originalSections = project.songs.first().sections
         val importedSections = restored.songs.first().sections
         assertEquals(originalSections.map { it.name to it.repeats }, importedSections.map { it.name to it.repeats })
+        assertEquals(originalSections.map { it.looped }, importedSections.map { it.looped })
         assertEquals(originalSections.map { it.setup }, importedSections.map { it.setup })
         assertNotEquals(originalSections.map { it.id }, importedSections.map { it.id })
         assertEquals(emptyList<SongSection>(), restored.songs.last().sections)

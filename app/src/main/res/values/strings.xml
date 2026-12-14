@@ -2,6 +2,11 @@
     <string name="app_name">Metronome Visions</string>
     <string name="metronome_title">Metronom</string>
     <string name="tempo">Tempo w BPM</string>
+    <string name="edit_tempo">Wpisz tempo</string>
+    <string name="tempo_range">Zakres %1$d–%2$d BPM</string>
+    <string name="apply_tempo">Ustaw tempo</string>
+    <string name="tap_tempo">TAP</string>
+    <string name="tap_tempo_description">Nabij tempo</string>
     <string name="bpm_value">%1$d BPM</string>
     <string name="decrease_bpm">Zmniejsz tempo o 1 BPM</string>
     <string name="increase_bpm">Zwiększ tempo o 1 BPM</string>
@@ -103,6 +108,7 @@
     <string name="transition_next_bar">Na 1</string>
     <string name="loop_section">Zapętl sekcję</string>
     <string name="looped_section">Pętla</string>
+    <string name="loop_repeat_count_hint">Liczba powtórzeń dla eksportu do formatów bez pętli.</string>
     <string name="end_loop">Koniec pętli</string>
     <string name="cue_record">Nagraj zapowiedź sekcji %1$s</string>
     <string name="cue_preview">Odsłuchaj zapowiedź sekcji %1$s</string>
@@ -133,4 +139,17 @@
     <string name="user_sound_updating">Aktualizuję dźwięk…</string>
     <string name="user_sound_import_failed">Nie udało się wczytać pliku audio.</string>
     <string name="user_sound_remove_failed">Nie udało się usunąć dźwięku.</string>
+    <string name="playback_notification_channel">Odtwarzanie metronomu</string>
+    <string name="export_song_wav">Eksportuj utwór do WAV</string>
+    <string name="song_wav_exporting">Eksportuję utwór…</string>
+    <string name="song_wav_exported">Zapisano plik WAV.</string>
+    <string name="song_wav_failed">Nie udało się wyeksportować utworu do WAV.</string>
+    <string name="export_song_midi">Eksportuj utwór do MID</string>
+    <string name="song_midi_exporting">Eksportuję utwór…</string>
+    <string name="song_midi_exported">Zapisano plik MID.</string>
+    <string name="song_midi_failed">Nie udało się wyeksportować utworu do MID.</string>
+    <string name="export_song_musescore">Eksportuj utwór do MuseScore</string>
+    <string name="song_musescore_exported">Zapisano plik MuseScore.</string>
+    <string name="song_musescore_failed">Nie udało się wyeksportować utworu do MuseScore.</string>
+
 </resources>

@@ -32,11 +32,15 @@ internal data class ProjectFileActions(
     val importProject: () -> Unit,
     val exportProject: (MetronomeProject) -> Unit,
     val shareProject: (MetronomeProject) -> Unit,
+    val exportSongWav: (MetronomeProject, MetronomeSong) -> Unit,
+    val exportSongMidi: (MetronomeProject, MetronomeSong) -> Unit,
+    val exportSongMuseScore: (MetronomeProject, MetronomeSong) -> Unit,
 )
 
 @Composable
 internal fun rememberProjectFileActions(
     findProject: (String) -> MetronomeProject?,
+    userClickStore: UserClickStore,
     onImported: (MetronomeProject) -> Unit,
 ): ProjectFileActions {
     val context = LocalContext.current
@@ -44,13 +48,15 @@ internal fun rememberProjectFileActions(
     val shareTitle = stringResource(R.string.share_project)
     val scope = rememberCoroutineScope()
     var pendingExportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSongProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSongId by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     fun notify(@StringRes message: Int) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    fun <T> transfer(@StringRes failure: Int, work: () -> T, onResult: (T) -> Unit) {
+    fun <T> transfer(@StringRes failure: Int, work: suspend () -> T, onResult: (T) -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
@@ -95,7 +101,100 @@ internal fun rememberProjectFileActions(
         }
     }
 
+    fun takeSongForExport(): MetronomeSong? {
+        val songId = pendingSongId
+        val song = pendingSongProjectId?.let(findProject)?.songs?.find { it.id == songId }
+        pendingSongProjectId = null
+        pendingSongId = null
+        return song
+    }
+
+    suspend fun exportSongDocument(uri: Uri, extension: String, write: suspend (File) -> Unit) {
+        val temporary = File.createTempFile("song-export-", ".$extension", context.cacheDir)
+        try {
+            write(temporary)
+            val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot write document")
+            output.use { stream -> temporary.inputStream().use { it.copyTo(stream) } }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    val wavLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        val song = takeSongForExport()
+        if (uri != null) {
+            if (song == null) {
+                notify(R.string.song_wav_failed)
+            } else {
+                val custom = userClickStore.clicks.value
+                notify(R.string.song_wav_exporting)
+                transfer(R.string.song_wav_failed, work = {
+                    val clicks = buildMap {
+                        decodeClickSounds(context.applicationContext.resources).forEach { (sound, clip) ->
+                            put(sound, clip.prepare(SongWaveExport.SAMPLE_RATE))
+                        }
+                        custom.prepare(SongWaveExport.SAMPLE_RATE)?.let { put(ClickSound.USER, it) }
+                    }
+                    exportSongDocument(uri, "wav") { SongWaveExport.write(song, clicks, it) }
+                }) { notify(R.string.song_wav_exported) }
+            }
+        }
+    }
+
+    // Android can append .rtx for audio/midi. Keep the explicit .mid file name.
+    val midiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val song = takeSongForExport()
+        if (uri != null) {
+            if (song == null) {
+                notify(R.string.song_midi_failed)
+            } else {
+                notify(R.string.song_midi_exporting)
+                transfer(R.string.song_midi_failed, work = {
+                    exportSongDocument(uri, "mid") { SongMidiExport.write(song, it) }
+                }) { notify(R.string.song_midi_exported) }
+            }
+        }
+    }
+
+    val museScoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val song = takeSongForExport()
+        if (uri != null) {
+            if (song == null) {
+                notify(R.string.song_musescore_failed)
+            } else {
+                transfer(R.string.song_musescore_failed, work = {
+                    exportSongDocument(uri, "mscz") { SongMuseScoreExport.write(song, it) }
+                }) { notify(R.string.song_musescore_exported) }
+            }
+        }
+    }
+
     return ProjectFileActions(
+        exportSongWav = { project, song ->
+            if (!busy) {
+                pendingSongProjectId = project.id
+                pendingSongId = song.id
+                wavLauncher.launch(SongWaveExport.fileName(project, song))
+            }
+        },
+        exportSongMidi = { project, song ->
+            if (!busy) {
+                pendingSongProjectId = project.id
+                pendingSongId = song.id
+                midiLauncher.launch(SongMidiExport.fileName(project, song))
+            }
+        },
+        exportSongMuseScore = { project, song ->
+            if (!busy) {
+                pendingSongProjectId = project.id
+                pendingSongId = song.id
+                museScoreLauncher.launch(SongMuseScoreExport.fileName(project, song))
+            }
+        },
         importProject = { if (!busy) importLauncher.launch(arrayOf("*/*")) },
         exportProject = { project ->
             if (!busy) {

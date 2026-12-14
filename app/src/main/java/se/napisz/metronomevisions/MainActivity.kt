@@ -1,10 +1,13 @@
 package se.napisz.metronomevisions
 
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -92,38 +95,24 @@ import android.graphics.Color as AndroidColor
 
 private val MeterDropdownWidth = 88.dp
 
-private data class MetronomePlayback(val beats: StateFlow<BeatFrame?>, val startBar: Long)
-
 private val SectionSetupSaver = Saver<MetronomeSetup?, String>(
     save = { it?.let(ProjectJson::encodeSetup)?.toString() },
     restore = { ProjectJson.decodeSetup(JSONObject(it)) },
 )
 
 class MainActivity : ComponentActivity() {
-    private lateinit var audioManager: AudioManager
-    private lateinit var metronomeAudio: MetronomeAudio
-    private var playback by mutableStateOf<MetronomePlayback?>(null)
-    private val hasPlayback: Boolean get() = playback != null
-    private var isPaused by mutableStateOf(false)
-    private var playbackError by mutableStateOf(false)
-    private var hasAudioFocus = false
-    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change < 0 && hasPlayback) stopPlayback()
-    }
-    private val focusRequest by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build(),
-                )
-                .setWillPauseWhenDucked(true)
-                .setOnAudioFocusChangeListener(focusListener)
-                .build()
-        } else {
-            null
+    private var playbackService by mutableStateOf<MetronomePlaybackService?>(null)
+    private var isBound = false
+    private val hasPlayback: Boolean get() = playbackService?.state?.value?.playback != null
+    private val isPaused: Boolean get() = playbackService?.state?.value?.isPaused == true
+
+    private val playbackConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            playbackService = (binder as MetronomePlaybackService.LocalBinder).service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            playbackService = null
         }
     }
 
@@ -136,9 +125,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        audioManager = getSystemService(AudioManager::class.java)
-        val userClickStore = UserClickStore(this)
-        metronomeAudio = MetronomeAudio(audioManager, resources, userClickStore)
+        val userClickStore = (application as MetronomeApplication).userClickStore
+        isBound = bindService(
+            Intent(this, MetronomePlaybackService::class.java),
+            playbackConnection,
+            Context.BIND_AUTO_CREATE,
+        )
         volumeControlStream = AudioManager.STREAM_MUSIC
         val projectStore = ProjectStore(this)
         val standaloneStore = StandaloneSettingsStore(this)
@@ -153,8 +145,10 @@ class MainActivity : ComponentActivity() {
             var projectId by rememberSaveable { mutableStateOf<String?>(null) }
             var songId by rememberSaveable { mutableStateOf<String?>(null) }
 
-            val project = projects.find { it.id == projectId }
-            val activePlayback = playback
+            val transport = playbackService?.state?.collectAsState()?.value ?: MetronomeTransport()
+            val activePlayback = transport.playback
+            val currentProjectId = if (activePlayback == null) projectId else activePlayback.projectId
+            val project = projects.find { it.id == currentProjectId }
             val audiblePosition = activePlayback?.let { playing ->
                 key(playing) {
                     val beat = playing.beats.collectAsState()
@@ -166,15 +160,25 @@ class MainActivity : ComponentActivity() {
             }
             val audibleSongId = audiblePosition?.first
             val audibleBar = audiblePosition?.second
-            LaunchedEffect(audibleSongId) {
-                if (audibleSongId != null && playback === activePlayback) songId = audibleSongId
+            val currentSongId = audibleSongId ?: activePlayback?.initialSongId ?: songId
+            LaunchedEffect(activePlayback, audibleSongId) {
+                if (activePlayback != null && playbackService?.state?.value?.playback === activePlayback) {
+                    projectId = activePlayback.projectId
+                    songId = audibleSongId ?: activePlayback.initialSongId
+                }
             }
-            val currentSongId = audibleSongId ?: songId
             val songIndex = project?.songs?.indexOfFirst { it.id == currentSongId }?.coerceAtLeast(0) ?: 0
             val song = project?.songs?.getOrNull(songIndex)
             val sections = song?.sections.orEmpty()
             var editingSectionId by rememberSaveable(projectId, song?.id) {
                 mutableStateOf(sections.firstOrNull()?.id)
+            }
+            var handledRewindAt by rememberSaveable { mutableStateOf(0L) }
+            LaunchedEffect(transport.rewindAt) {
+                if (transport.rewindAt > handledRewindAt) {
+                    editingSectionId = null
+                    handledRewindAt = transport.rewindAt
+                }
             }
             val timeline = remember(sections) { SectionTimeline(sections) }
             val playingPosition = activePlayback?.let { timeline.positionAt(audibleBar ?: it.startBar) }
@@ -229,15 +233,19 @@ class MainActivity : ComponentActivity() {
             fun openProject(selected: MetronomeProject?) {
                 if (projectId == selected?.id) return
                 stopPlayback()
-                playbackError = false
+                playbackService?.clearError()
                 projectId = selected?.id
                 songId = selected?.songs?.firstOrNull()?.id
+            }
+
+            fun play(plan: PlaybackPlan, startBar: Long = 0L, initiallyPaused: Boolean = false) {
+                playbackService?.play(PlaybackStart(plan, startBar), project?.id, initiallyPaused)
             }
 
             fun transitionTo(destination: PlaybackStart?, timing: TransitionTiming) {
                 when {
                     isPaused && destination != null -> play(destination.plan, destination.barIndex, initiallyPaused = true)
-                    timing == TransitionTiming.NEXT_BAR -> metronomeAudio.transitionAtNextBar(destination)
+                    timing == TransitionTiming.NEXT_BAR -> playbackService?.transitionAtNextBar(destination)
                     destination == null -> stopPlayback()
                     else -> play(destination.plan, destination.barIndex)
                 }
@@ -245,7 +253,7 @@ class MainActivity : ComponentActivity() {
 
             fun selectSong(selected: MetronomeSong, timing: TransitionTiming = playbackSettings.songTransition) {
                 if (currentSongId == selected.id) return
-                playbackError = false
+                playbackService?.clearError()
                 if (!hasPlayback || isPaused || timing == TransitionTiming.IMMEDIATE) songId = selected.id
                 if (hasPlayback) transitionTo(PlaybackStart(selected.playbackPlan()), timing)
             }
@@ -263,10 +271,10 @@ class MainActivity : ComponentActivity() {
                 when {
                     isPaused && start -> play(currentSong.playbackPlan(), startBar)
                     hasPlayback -> {
-                        playbackError = false
+                        playbackService?.clearError()
                         transitionTo(PlaybackStart(currentSong.playbackPlan(), startBar), playbackSettings.sectionTransition)
                     }
-                    start -> startPlayback(currentSong.playbackPlan(), startBar)
+                    start -> play(currentSong.playbackPlan(), startBar)
                 }
             }
 
@@ -287,13 +295,15 @@ class MainActivity : ComponentActivity() {
                 if (!hasPlayback) return
 
                 val sameStructure = sections.size == updated.size && sections.indices.all {
-                    sections[it].id == updated[it].id && sections[it].repeats == updated[it].repeats
+                    val before = sections[it]
+                    val after = updated[it]
+                    before.id == after.id && before.looped == after.looped && before.playbackBars == after.playbackBars
                 }
                 if (!sameStructure) {
                     val index = updated.indexOfFirst { it.id == section?.id }
                     play(updatedSong.playbackPlan(), SectionTimeline(updated).startBarAt(index), initiallyPaused = isPaused)
                 } else {
-                    metronomeAudio.update(updatedSong.playbackPlan())
+                    playbackService?.update(updatedSong.playbackPlan())
                 }
             }
 
@@ -309,15 +319,16 @@ class MainActivity : ComponentActivity() {
                         })
                     }
                     replaceSong(updatedSong)
-                    if (hasPlayback) metronomeAudio.update(updatedSong.playbackPlan())
+                    if (hasPlayback) playbackService?.update(updatedSong.playbackPlan())
                 } else {
                     standalone = updated
                     standaloneStore.save(updated)
-                    if (hasPlayback) metronomeAudio.update(updated.audioSettings())
+                    if (hasPlayback) playbackService?.update(updated.audioSettings())
                 }
             }
 
             val files = rememberProjectFileActions(
+                userClickStore = userClickStore,
                 findProject = { id -> projects.find { it.id == id } },
                 onImported = { imported ->
                     saveProject(imported)
@@ -383,7 +394,7 @@ class MainActivity : ComponentActivity() {
                             if (remaining.isEmpty()) {
                                 songId = null
                                 stopPlayback()
-                                playbackError = false
+                                playbackService?.clearError()
                             } else {
                                 selectSong(remaining[songIndex.coerceAtMost(remaining.lastIndex)], TransitionTiming.IMMEDIATE)
                             }
@@ -424,7 +435,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     null
                                 },
-                                flashUpcomingSection = playingPosition?.upcoming != null && audibleBar != null && !isPaused,
+                                flashUpcomingSection = playingPosition?.upcoming != null && audibleBar != null && !transport.isPaused,
                                 onPreviousSection = sections.getOrNull(sectionIndex - 1)?.let { previous ->
                                     { selectSection(previous, start = false) }
                                 },
@@ -432,24 +443,25 @@ class MainActivity : ComponentActivity() {
                                     { selectSection(next, start = false) }
                                 },
                                 onFinishSectionEdit = { editingSectionId = null },
-                                onEndLoop = if (!isPaused && section != null && hasPlayback && section.repeats == null) {
+                                onEndLoop = if (!transport.isPaused && section != null && activePlayback != null && section.looped) {
                                     ::endLoop
                                 } else {
                                     null
                                 },
                                 projectName = project?.name,
-                                isPaused = isPaused,
-                                onStopProject = if (song != null && hasPlayback) {
+                                isPaused = transport.isPaused,
+                                onStopPlayback = if (activePlayback != null && (song != null || transport.isPaused)) {
                                     {
-                                        songId = song.id
+                                        songId = song?.id
                                         editingSectionId = null
-                                        stopPlayback()
+                                        playbackService?.stop(rewind = true)
                                     }
                                 } else {
                                     null
                                 },
                                 playback = activePlayback?.beats,
-                                playbackError = playbackError,
+                                playbackError = transport.playbackError,
+                                transportAvailable = playbackService != null,
                                 projectControls = toolbar,
                                 onBpmChange = { updateSetup(setup.copy(bpm = it)) },
                                 onTempoNoteChange = { updateSetup(setup.copy(tempoNote = it)) },
@@ -472,10 +484,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPlaybackToggle = {
                                     when {
-                                        isPaused -> resumePlayback()
-                                        hasPlayback && song != null -> pausePlayback()
+                                        isPaused -> playbackService?.resume()
+                                        hasPlayback && song != null -> playbackService?.pause()
                                         hasPlayback -> stopPlayback()
-                                        else -> startPlayback(
+                                        else -> play(
                                             song?.playbackPlan() ?: setup.audioSettings(),
                                             timeline.startBarAt(sectionIndex),
                                         )
@@ -489,8 +501,10 @@ class MainActivity : ComponentActivity() {
                 if (newSectionSetup != null && song != null) {
                     SectionEditorDialog(
                         onDismiss = { addingSectionFrom = null },
-                        onSave = { name, repeats ->
-                            val section = SongSection(UUID.randomUUID().toString(), name, repeats, newSectionSetup)
+                        onSave = { name, repeats, looped ->
+                            val section = SongSection(
+                                UUID.randomUUID().toString(), name, repeats, newSectionSetup, looped = looped,
+                            )
                             updateSections(song.sections + section)
                             addingSectionFrom = null
                         },
@@ -500,72 +514,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startPlayback(plan: PlaybackPlan, startBar: Long) {
-        hasAudioFocus = requestFocus() == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        playbackError = !hasAudioFocus
-        if (!hasAudioFocus) return
-
-        play(plan, startBar)
-    }
-
-    private fun play(plan: PlaybackPlan, startBar: Long = 0L, initiallyPaused: Boolean = false) {
-        val beats = metronomeAudio.start(PlaybackStart(plan, startBar), initiallyPaused) { failed ->
-            stopPlayback()
-            playbackError = failed
-        }
-        isPaused = initiallyPaused
-        playback = MetronomePlayback(beats, startBar)
-    }
-
-    private fun pausePlayback() {
-        metronomeAudio.pause()
-        isPaused = true
-    }
-
-    private fun resumePlayback() {
-        metronomeAudio.resume()
-        isPaused = false
-    }
-
     private fun stopPlayback() {
-        metronomeAudio.stop()
-        playback = null
-        isPaused = false
-        if (hasAudioFocus) {
-            hasAudioFocus = false
-            abandonFocus()
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun requestFocus(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioManager.requestAudioFocus(checkNotNull(focusRequest))
-        } else {
-            audioManager.requestAudioFocus(
-                focusListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN,
-            )
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun abandonFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioManager.abandonAudioFocusRequest(checkNotNull(focusRequest))
-        } else {
-            audioManager.abandonAudioFocus(focusListener)
-        }
-    }
-
-    override fun onStop() {
-        stopPlayback()
-        super.onStop()
+        playbackService?.stop()
     }
 
     override fun onDestroy() {
-        metronomeAudio.close()
+        if (isBound) unbindService(playbackConnection)
         super.onDestroy()
     }
 }
@@ -587,8 +541,9 @@ private fun MetronomeScreen(
     projectName: String? = null,
     playback: StateFlow<BeatFrame?>?,
     isPaused: Boolean = false,
-    onStopProject: (() -> Unit)? = null,
+    onStopPlayback: (() -> Unit)? = null,
     playbackError: Boolean,
+    transportAvailable: Boolean = true,
     projectControls: (@Composable () -> Unit)? = null,
     onBpmChange: (Int) -> Unit,
     onTempoNoteChange: (NoteValue) -> Unit,
@@ -605,7 +560,7 @@ private fun MetronomeScreen(
     val emptyProject = projectName != null && songName == null
     val (transportIcon, transportLabel) = when {
         isPaused -> R.drawable.ic_play to R.string.resume_metronome
-        onStopProject != null -> R.drawable.ic_pause to R.string.pause_metronome
+        onStopPlayback != null -> R.drawable.ic_pause to R.string.pause_metronome
         isPlaying -> R.drawable.ic_stop to R.string.stop_metronome
         else -> R.drawable.ic_play to R.string.start_metronome
     }
@@ -654,7 +609,7 @@ private fun MetronomeScreen(
                         val transportDescription = stringResource(transportLabel)
                         Button(
                             onClick = onPlaybackToggle,
-                            enabled = !emptyProject,
+                            enabled = !emptyProject && transportAvailable,
                             modifier = Modifier.weight(1f).heightIn(min = 56.dp)
                                 .semantics { contentDescription = transportDescription },
                         ) {
@@ -664,10 +619,10 @@ private fun MetronomeScreen(
                                 modifier = Modifier.size(28.dp),
                             )
                         }
-                        if (onStopProject != null) {
+                        if (onStopPlayback != null) {
                             val stopDescription = stringResource(R.string.stop_metronome)
                             FilledTonalButton(
-                                onClick = onStopProject,
+                                onClick = onStopPlayback,
                                 modifier = Modifier.weight(1f).heightIn(min = 56.dp)
                                     .semantics { contentDescription = stopDescription },
                             ) {
@@ -764,7 +719,13 @@ private fun MetronomeScreen(
                     songName?.let {
                         Text(it, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     }
-                    MeterControl(setup.rhythm.size, setup.noteValue, onBeatsPerBarChange, onNoteValueChange)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MeterControl(setup.rhythm.size, setup.noteValue, onBeatsPerBarChange, onNoteValueChange)
+                        TapTempoButton(onBpmChange)
+                    }
                     RhythmStaff(setup.rhythm, setup.noteValue, onBeatClick)
                 } else {
                     key(playback) {
@@ -863,7 +824,7 @@ private fun TempoControl(
                 TempoNoteGlyph(tempoNote)
             }
             Text("=", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.bpm_value, bpm), style = MaterialTheme.typography.headlineLarge)
+            EditableTempoValue(bpm, onBpmChange)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),

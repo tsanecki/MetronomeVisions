@@ -13,12 +13,19 @@ internal data class MetronomeSong(
     val setup: MetronomeSetup,
     val sections: List<SongSection> = emptyList(),
 ) {
-    fun playbackPlan(): PlaybackPlan {
-        val timeline = SectionTimeline(sections)
+    fun playbackPlan(finite: Boolean = false, barsWithoutSections: Long = 1L): PlaybackPlan {
+        val playbackSections = if (finite) sections.map { it.copy(looped = false) } else sections
+        val timeline = SectionTimeline(playbackSections)
         val songSettings = setup.audioSettings()
         val sectionSettings = sections.map { it.setup.audioSettings() }
+        val endBar = when {
+            !finite -> null
+            sections.isEmpty() -> barsWithoutSections
+            else -> sections.sumOf { it.repeats.toLong() }
+        }
         return object : PlaybackPlan {
             override val songId = id
+            override val endBarExclusive = endBar
 
             override fun settingsAt(barIndex: Long): MetronomeSettings =
                 if (sections.isEmpty()) songSettings else sectionSettings[timeline.indexAt(barIndex)]
@@ -28,8 +35,10 @@ internal data class MetronomeSong(
             override fun cueAt(barIndex: Long): ShortArray? =
                 if (sections.isEmpty()) null else sections[timeline.indexAt(barIndex)].cue?.samples
 
-            override fun cueBeforeNextSection(barIndex: Long): ShortArray? =
-                timeline.positionAt(barIndex)?.upcoming?.cue?.samples
+            override fun cueBeforeNextSection(barIndex: Long): ShortArray? {
+                if (endBar != null && barIndex == endBar - 1) return null
+                return timeline.positionAt(barIndex)?.upcoming?.cue?.samples
+            }
         }
     }
 }
@@ -102,8 +111,8 @@ internal object ProjectJson {
         val array = JSONArray()
         sections.forEachIndexed { index, section ->
             val item = JSONObject().put("id", section.id).put("name", section.name)
-                .put("repeats", section.repeats ?: 1)
-                .put("looped", section.repeats == null)
+                .put("repeats", section.repeats)
+                .put("looped", section.looped)
                 .put("setup", encodeSetup(section.setup))
             section.cue?.let { cue ->
                 if (cuePath == null) item.put("cuePcm16", cue.encoded)
@@ -130,7 +139,7 @@ internal object ProjectJson {
             }
             val setup = if (item.has("setup")) decodeSetup(item.getJSONObject("setup")) else songSetup
             val cue = readCue(item)
-            SongSection(id, name, repeats.takeUnless { item.optBoolean("looped") }, setup, cue)
+            SongSection(id, name, repeats, setup, cue, looped = item.optBoolean("looped"))
         }
     }
 

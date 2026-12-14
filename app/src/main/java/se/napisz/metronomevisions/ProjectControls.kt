@@ -164,6 +164,17 @@ internal fun ProjectControls(
                         ProjectMenuItem(R.string.export_project) {
                             closeDrawer { files.exportProject(project) }
                         }
+                        if (song != null) {
+                            ProjectMenuItem(R.string.export_song_wav) {
+                                closeDrawer { files.exportSongWav(project, song) }
+                            }
+                            ProjectMenuItem(R.string.export_song_midi) {
+                                closeDrawer { files.exportSongMidi(project, song) }
+                            }
+                            ProjectMenuItem(R.string.export_song_musescore) {
+                                closeDrawer { files.exportSongMuseScore(project, song) }
+                            }
+                        }
                         ProjectMenuItem(R.string.share_project) {
                             closeDrawer { files.shareProject(project) }
                         }

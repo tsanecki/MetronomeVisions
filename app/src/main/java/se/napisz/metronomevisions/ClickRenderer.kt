@@ -22,6 +22,7 @@ internal fun defaultBeats(count: Int): List<Beat> =
 
 internal fun interface PlaybackPlan {
     val songId: String? get() = null
+    val endBarExclusive: Long? get() = null
     fun settingsAt(barIndex: Long): MetronomeSettings
     fun nextBarAfter(barIndex: Long): Long = barIndex + 1
     fun cueAt(barIndex: Long): ShortArray? = null
@@ -159,6 +160,11 @@ internal class ClickRenderer(
                     barIndex = destination.barIndex
                 }
                 val currentPlan = checkNotNull(plan)
+                if (beatInBar == 0 && currentPlan.endBarExclusive?.let { barIndex >= it } == true) {
+                    endFrame = frame
+                    output.fill(0, index)
+                    return
+                }
                 val settings = currentPlan.settingsAt(barIndex)
                 val beats = settings.beats
                 scheduledFramesPerBeat = sampleRate * 60.0 / settings.bpm
