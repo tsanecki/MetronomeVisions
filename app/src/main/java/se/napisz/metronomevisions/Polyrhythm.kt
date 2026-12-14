@@ -3,6 +3,7 @@ package se.napisz.metronomevisions
 internal enum class PolyrhythmRatio(val extra: Int, val main: Int) {
     THREE_OVER_TWO(3, 2),
     FOUR_OVER_THREE(4, 3),
+    THREE_OVER_FOUR(3, 4),
     FIVE_OVER_FOUR(5, 4),
     SEVEN_OVER_FOUR(7, 4),
     SEVEN_OVER_EIGHT(7, 8),

@@ -142,11 +142,16 @@ internal fun ProjectControls(
                         closeDrawer {
                             if (project == null) dialog = ProjectDialog.NEW_PROJECT else onSaveProject(project)
                         }
+
                     }
                     ProjectMenuItem(R.string.load_project) {
                         closeDrawer { dialog = ProjectDialog.LOAD_PROJECTS }
                     }
-                    ProjectMenuItem(R.string.delete_project, enabled = projects.isNotEmpty()) {
+                    ProjectMenuItem(
+                        R.string.delete_project,
+                        enabled = projects.isNotEmpty(),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ) {
                         closeDrawer {
                             if (project == null) {
                                 dialog = ProjectDialog.SELECT_PROJECT_TO_DELETE
@@ -157,10 +162,13 @@ internal fun ProjectControls(
                         }
                     }
                     if (project != null) {
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         ProjectMenuItem(R.string.rename_project) {
                             closeDrawer { dialog = ProjectDialog.RENAME_PROJECT }
                         }
+                        ProjectMenuItem(R.string.close_project) {
+                            closeDrawer { onOpenProject(null) }
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         ProjectMenuItem(R.string.export_project) {
                             closeDrawer { files.exportProject(project) }
                         }
@@ -177,9 +185,6 @@ internal fun ProjectControls(
                         }
                         ProjectMenuItem(R.string.share_project) {
                             closeDrawer { files.shareProject(project) }
-                        }
-                        ProjectMenuItem(R.string.close_project) {
-                            closeDrawer { onOpenProject(null) }
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -411,13 +416,18 @@ private fun DrawerSectionTitle(@StringRes label: Int, onClick: (() -> Unit)? = n
 }
 
 @Composable
-private fun ProjectMenuItem(@StringRes label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ProjectMenuItem(
+    @StringRes label: Int,
+    enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = MaterialTheme.shapes.medium,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
         contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
         Text(

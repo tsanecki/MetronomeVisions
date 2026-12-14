@@ -95,7 +95,12 @@ internal fun RhythmStaff(
                     }
                     DropdownMenuItem(
                         text = {
-                            Text(if (setup.canSwing) stringResource(R.string.swing_menu, setup.swing.percent)
+                            val swingPercent = if (setup.swing == Swing.TRIPLET) {
+                                stringResource(R.string.swing_triplet_percent)
+                            } else {
+                                setup.swing.percent
+                            }
+                            Text(if (setup.canSwing) stringResource(R.string.swing_menu, swingPercent)
                                 else stringResource(R.string.swing_requires_eighths))
                         },
                         enabled = setup.canSwing,

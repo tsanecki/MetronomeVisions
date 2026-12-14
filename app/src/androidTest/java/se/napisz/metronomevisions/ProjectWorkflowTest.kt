@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.StringRes
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -60,65 +61,66 @@ class ProjectWorkflowTest {
     @Test
     fun namedSongsKeepTheirOwnSettingsWhenSwitchingAndReopeningAProject() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitNode("Menu")
-            awaitAbsent("Utwory")
-            tap("Menu")
-            tap("Nowy projekt")
+            awaitNode(str(R.string.main_menu))
+            awaitAbsent(str(R.string.songs))
+            tap(str(R.string.main_menu))
+            tap(str(R.string.new_project))
             setText(0, projectName)
             setText(1, "Intro")
-            tap("Utwórz projekt")
+            tap(str(R.string.create_project))
 
             awaitNode(projectName)
             awaitNode("Intro")
-            tap("Nuta tempa, ćwierćnuta")
-            awaitNode("Nuta tempa, ósemka")
-            tap("Zwiększ tempo o 1 BPM")
-            awaitNode("121 BPM")
-            tap("Mianownik metrum, 4")
+            tap(str(R.string.tempo_note, str(R.string.note_quarter_name)))
+            awaitNode(str(R.string.tempo_note, str(R.string.note_eighth_name)))
+            tap(str(R.string.increase_bpm))
+            awaitNode(str(R.string.bpm_value, 121))
+            tap(str(R.string.note_value, 4))
             tap("8")
-            awaitNode("Mianownik metrum, 8")
-            tap("Uderzenie 1")
-            tap("Menu")
-            tap("Zapisz projekt")
+            awaitNode(str(R.string.note_value, 8))
+            tap(str(R.string.rhythm_beat_position, 1))
+            tap(str(R.string.main_menu))
+            tap(str(R.string.save_project))
 
-            tap("Utwory")
-            tap("Nowy utwór")
+            tap(str(R.string.songs))
+            tap(str(R.string.new_song))
             setText(0, "Finał")
-            tap("Dodaj utwór")
+            tap(str(R.string.add_song))
             awaitNode("Finał")
-            awaitNode("120 BPM")
+            awaitNode(str(R.string.bpm_value, 120))
 
-            tap("Poprzedni utwór")
+            tap(str(R.string.previous_song))
             awaitNode("Intro")
-            awaitNode("121 BPM")
+            awaitNode(str(R.string.bpm_value, 121))
 
-            tap("Uruchom metronom")
-            awaitNode("Wizualizacja metronomu")
+            tap(str(R.string.start_metronome))
+            awaitNode(str(R.string.metronome_visualization))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val beatPrefix = str(R.string.visualization_beat, 0, 0).substringBefore("0")
                 await("numer uderzenia") {
-                    findNode("Wizualizacja metronomu")?.stateDescription?.takeIf {
-                        it.toString().startsWith("Uderzenie ")
+                    findNode(str(R.string.metronome_visualization))?.stateDescription?.takeIf {
+                        it.toString().startsWith(beatPrefix)
                     }
                 }
             }
-            tap("Następny utwór")
+            tap(str(R.string.next_song))
             awaitNode("Finał")
-            awaitNode("Wizualizacja metronomu")
-            tap("Zatrzymaj metronom")
-            awaitNode("Uruchom metronom")
+            awaitNode(str(R.string.metronome_visualization))
+            tap(str(R.string.stop_metronome))
+            awaitNode(str(R.string.start_metronome))
 
-            tap("Menu")
-            tap("Zamknij projekt")
-            awaitAbsent("Utwory")
-            awaitNode("120 BPM")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.close_project))
+            awaitAbsent(str(R.string.songs))
+            awaitNode(str(R.string.bpm_value, 120))
 
-            tap("Menu")
-            tap("Wczytaj projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.load_project))
             tap(projectName)
             awaitNode("Intro")
-            awaitNode("121 BPM")
-            awaitNode("Mianownik metrum, 8")
-            awaitNode("Nuta tempa, ósemka")
+            awaitNode(str(R.string.bpm_value, 121))
+            awaitNode(str(R.string.note_value, 8))
+            awaitNode(str(R.string.tempo_note, str(R.string.note_eighth_name)))
         }
 
         val project = ProjectStore(context).load().single { it.name == projectName }
@@ -133,31 +135,31 @@ class ProjectWorkflowTest {
     @Test
     fun deletionRequiresConfirmationAndAllowsAnEmptyProject() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Menu")
-            tap("Nowy projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.new_project))
             setText(0, projectName)
             setText(1, "Do usunięcia")
-            tap("Utwórz projekt")
+            tap(str(R.string.create_project))
             awaitNode("Do usunięcia")
 
-            tap("Utwory")
-            tap("Usuń utwór")
-            tap("Anuluj")
+            tap(str(R.string.songs))
+            tap(str(R.string.delete_song))
+            tap(str(R.string.cancel))
             awaitNode("Do usunięcia")
-            tap("Usuń utwór")
-            tap("Usuń")
-            awaitNode("Ten projekt nie ma jeszcze utworów. Dodaj utwór w menu Utwory.")
+            tap(str(R.string.delete_song))
+            tap(str(R.string.confirm_delete))
+            awaitNode(str(R.string.no_songs))
             val store = ProjectStore(context)
             assertTrue(store.load().single { it.name == projectName }.songs.isEmpty())
 
-            tap("Menu")
-            tap("Usuń projekt")
-            tap("Anuluj")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.delete_project))
+            tap(str(R.string.cancel))
             awaitNode(projectName)
-            tap("Menu")
-            tap("Usuń projekt")
-            tap("Usuń")
-            awaitAbsent("Utwory")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.delete_project))
+            tap(str(R.string.confirm_delete))
+            awaitAbsent(str(R.string.songs))
             assertTrue(store.load().none { it.name == projectName })
         }
     }
@@ -169,66 +171,66 @@ class ProjectWorkflowTest {
         store.save(MetronomeProject(UUID.randomUUID().toString(), projectName, listOf(song)))
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Menu")
-            tap("Wczytaj projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.load_project))
             tap(projectName)
             awaitNode(song.name)
-            tap("Zwiększ tempo o 1 BPM")
-            awaitNode("121 BPM")
-            tap("Dźwięk metronomu, Mechaniczny")
-            tap("Dzwonek")
-            awaitNode("Dźwięk metronomu, Dzwonek")
-            tap("Uderzenie 1")
-            awaitAbsent("Sekcje")
-            awaitAbsent("Dodaj sekcję")
+            tap(str(R.string.increase_bpm))
+            awaitNode(str(R.string.bpm_value, 121))
+            tap(str(R.string.click_sound, str(R.string.sound_mechanical)))
+            tap(str(R.string.sound_bell))
+            awaitNode(str(R.string.click_sound, str(R.string.sound_bell)))
+            tap(str(R.string.rhythm_beat_position, 1))
+            awaitAbsent(str(R.string.sections))
+            awaitAbsent(str(R.string.add_section))
             swipeSections(open = true)
-            awaitNode("Wróć do utworu")
+            awaitNode(str(R.string.section_editor_back))
 
-            clickSectionAction("Dodaj sekcję")
+            clickSectionAction(str(R.string.add_section))
             setText(0, "Zwrotka")
             setText(1, "2")
-            tap("Zapisz sekcję")
+            tap(str(R.string.save_section))
 
             awaitNode("Zwrotka")
-            tap("Edytuj metronom")
-            awaitNode("Metronom sekcji • Zwrotka")
-            awaitNode("121 BPM")
-            awaitNode("Dźwięk metronomu, Dzwonek")
-            tap("Zwiększ tempo o 1 BPM")
-            awaitNode("122 BPM")
-            tap("Mianownik metrum, 4")
+            tap(str(R.string.edit_section_metronome))
+            awaitNode(str(R.string.editing_section_metronome, "Zwrotka"))
+            awaitNode(str(R.string.bpm_value, 121))
+            awaitNode(str(R.string.click_sound, str(R.string.sound_bell)))
+            tap(str(R.string.increase_bpm))
+            awaitNode(str(R.string.bpm_value, 122))
+            tap(str(R.string.note_value, 4))
             tap("8")
-            awaitNode("Mianownik metrum, 8")
-            tap("Zakończ edycję")
-            awaitAbsent("122 BPM")
-            awaitAbsent("Mianownik metrum, 4")
+            awaitNode(str(R.string.note_value, 8))
+            tap(str(R.string.finish_section_edit))
+            awaitAbsent(str(R.string.bpm_value, 122))
+            awaitAbsent(str(R.string.note_value, 4))
             swipeSections(open = true)
-            awaitNode("Wróć do utworu")
-            clickSectionAction("Dodaj sekcję")
+            awaitNode(str(R.string.section_editor_back))
+            clickSectionAction(str(R.string.add_section))
             setText(0, "Refren")
             setText(1, "1")
-            tap("Zapisz sekcję")
-            clickSectionAction("Przenieś sekcję Refren w górę")
+            tap(str(R.string.save_section))
+            clickSectionAction(str(R.string.move_section_up, "Refren"))
             await("Refren na początku listy") {
                 store.load().find { it.name == projectName }?.songs?.single()?.sections?.firstOrNull()
                     ?.takeIf { it.name == "Refren" }
             }
-            clickSectionAction("Edytuj sekcję Refren")
+            clickSectionAction(str(R.string.edit_named_section, "Refren"))
             setText(0, "Most")
             setText(1, "2")
-            tap("Zapisz sekcję")
+            tap(str(R.string.save_section))
             awaitNode("Most")
 
             swipeSections(open = false)
-            awaitAbsent("Wróć do utworu")
-            awaitAbsent("Liczba uderzeń w takcie, 4")
-            tap("Uruchom metronom")
+            awaitAbsent(str(R.string.section_editor_back))
+            awaitAbsent(str(R.string.beats_per_bar, 4))
+            tap(str(R.string.start_metronome))
             awaitNode("Most")
-            awaitNode("122 BPM")
-            awaitNode("Następna sekcja • Zwrotka")
+            awaitNode(str(R.string.bpm_value, 122))
+            awaitNode(str(R.string.upcoming_section, "Zwrotka"))
             awaitNode("Zwrotka")
-            awaitNode("122 BPM")
-            tap("Zatrzymaj metronom")
+            awaitNode(str(R.string.bpm_value, 122))
+            tap(str(R.string.stop_metronome))
         }
 
         val saved = store.load().single { it.name == projectName }.songs.single()
@@ -254,22 +256,22 @@ class ProjectWorkflowTest {
         ProjectStore(context).save(MetronomeProject(UUID.randomUUID().toString(), projectName, listOf(song)))
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Menu")
-            tap("Wczytaj projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.load_project))
             tap(projectName)
             awaitNode(song.name)
             swipeSections(open = true)
-            awaitNode("Wróć do utworu")
+            awaitNode(str(R.string.section_editor_back))
             clickSectionAction("Refren")
-            awaitNode("Zatrzymaj metronom")
-            awaitNode("140 BPM")
-            clickSectionAction("Poprzednia sekcja")
+            awaitNode(str(R.string.stop_metronome))
+            awaitNode(str(R.string.bpm_value, 140))
+            clickSectionAction(str(R.string.previous_section))
             awaitNode("Wstęp")
-            awaitNode("90 BPM")
-            clickSectionAction("Następna sekcja")
+            awaitNode(str(R.string.bpm_value, 90))
+            clickSectionAction(str(R.string.next_section))
             awaitNode("Refren")
-            awaitNode("140 BPM")
-            tap("Zatrzymaj metronom")
+            awaitNode(str(R.string.bpm_value, 140))
+            tap(str(R.string.stop_metronome))
         }
     }
 
@@ -286,47 +288,47 @@ class ProjectWorkflowTest {
         ProjectStore(context).save(MetronomeProject(UUID.randomUUID().toString(), projectName, listOf(song)))
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Menu")
-            tap("Wczytaj projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.load_project))
             tap(projectName)
             awaitNode(song.name)
             swipeSections(open = true)
-            awaitNode("Wróć do utworu")
+            awaitNode(str(R.string.section_editor_back))
             clickSectionAction("Refren")
-            awaitNode("60 BPM")
-            awaitNode("Zatrzymaj metronom")
+            awaitNode(str(R.string.bpm_value, 60))
+            awaitNode(str(R.string.stop_metronome))
 
-            clickSectionAction("Wstrzymaj metronom")
-            awaitNode("Wznów metronom")
+            clickSectionAction(str(R.string.pause_metronome))
+            awaitNode(str(R.string.resume_metronome))
             awaitNode("Refren")
             val pausedBeat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val beat = await("uderzenie podczas pauzy") {
-                    findNode("Wizualizacja metronomu")?.stateDescription?.toString()
+                    findNode(str(R.string.metronome_visualization))?.stateDescription?.toString()
                 }
                 SystemClock.sleep(1_200)
-                assertEquals(beat, awaitNode("Wizualizacja metronomu").stateDescription?.toString())
+                assertEquals(beat, awaitNode(str(R.string.metronome_visualization)).stateDescription?.toString())
                 beat
             } else {
                 null
             }
 
-            clickSectionAction("Wznów metronom")
-            awaitNode("Wstrzymaj metronom")
+            clickSectionAction(str(R.string.resume_metronome))
+            awaitNode(str(R.string.pause_metronome))
             awaitNode("Refren")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 await("kolejne uderzenie po wznowieniu") {
-                    findNode("Wizualizacja metronomu")?.stateDescription?.toString()
+                    findNode(str(R.string.metronome_visualization))?.stateDescription?.toString()
                         ?.takeIf { it != pausedBeat }
                 }
             }
 
-            clickSectionAction("Wstrzymaj metronom")
-            awaitNode("Wznów metronom")
-            clickSectionAction("Zatrzymaj metronom")
-            clickSectionAction("Uruchom metronom")
+            clickSectionAction(str(R.string.pause_metronome))
+            awaitNode(str(R.string.resume_metronome))
+            clickSectionAction(str(R.string.stop_metronome))
+            clickSectionAction(str(R.string.start_metronome))
             awaitNode("Wstęp")
-            awaitNode("90 BPM")
-            clickSectionAction("Zatrzymaj metronom")
+            awaitNode(str(R.string.bpm_value, 90))
+            clickSectionAction(str(R.string.stop_metronome))
         }
     }
 
@@ -345,44 +347,45 @@ class ProjectWorkflowTest {
         store.save(MetronomeProject(UUID.randomUUID().toString(), projectName, listOf(firstSong, secondSong)))
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Menu")
-            clickSectionAction("Ustawienia")
-            awaitNode("Odtwarzanie")
+            tap(str(R.string.main_menu))
+            clickSectionAction(str(R.string.settings_title))
+            awaitNode(str(R.string.settings_playback))
+            val nextBarLabel = str(R.string.transition_next_bar)
             repeat(2) { index ->
-                val option = await("opcja Na 1 w grupie $index") {
-                    nodes(automation.rootInActiveWindow).filter { it.text?.toString() == "Na 1" }.elementAtOrNull(index)
+                val option = await("opcja $nextBarLabel w grupie $index") {
+                    nodes(automation.rootInActiveWindow).filter { it.text?.toString() == nextBarLabel }.elementAtOrNull(index)
                 }
                 clickControl(option)
             }
-            clickSectionAction("Wróć z ustawień")
+            clickSectionAction(str(R.string.settings_back))
             assertEquals(
                 PlaybackSettings(TransitionTiming.NEXT_BAR, TransitionTiming.NEXT_BAR),
                 PlaybackSettingsStore(context).load(),
             )
 
-            tap("Menu")
-            tap("Wczytaj projekt")
+            tap(str(R.string.main_menu))
+            tap(str(R.string.load_project))
             tap(projectName)
             awaitNode(firstSong.name)
             swipeSections(open = true)
-            awaitNode("Wróć do utworu")
-            clickSectionAction("Edytuj sekcję Zapętlona")
-            clickSectionAction("Zapętl sekcję")
+            awaitNode(str(R.string.section_editor_back))
+            clickSectionAction(str(R.string.edit_named_section, "Zapętlona"))
+            clickSectionAction(str(R.string.loop_section))
             setText(1, "7")
-            clickSectionAction("Zapisz sekcję")
-            awaitNode("Pętla")
+            clickSectionAction(str(R.string.save_section))
+            awaitNode(str(R.string.looped_section))
             clickSectionAction("Zapętlona")
 
-            awaitNode("Koniec pętli")
-            clickSectionAction("Koniec pętli")
+            awaitNode(str(R.string.end_loop))
+            clickSectionAction(str(R.string.end_loop))
             awaitNode("Po pętli")
-            awaitNode("100 BPM")
-            clickSectionAction("Następny utwór")
+            awaitNode(str(R.string.bpm_value, 100))
+            clickSectionAction(str(R.string.next_song))
             awaitNode(secondSong.name)
-            awaitNode("80 BPM")
-            clickSectionAction("Poprzedni utwór")
-            awaitNode("Koniec pętli")
-            clickSectionAction("Zatrzymaj metronom")
+            awaitNode(str(R.string.bpm_value, 80))
+            clickSectionAction(str(R.string.previous_song))
+            awaitNode(str(R.string.end_loop))
+            clickSectionAction(str(R.string.stop_metronome))
         }
 
         val saved = store.load().single { it.name == projectName }
@@ -412,7 +415,7 @@ class ProjectWorkflowTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 val service = await("usługa metronomu") { boundService.get() }
-                clickSectionAction("Uruchom metronom")
+                clickSectionAction(str(R.string.start_metronome))
                 val playing = await("odtwarzanie") { service.state.value.playback }
                 await("pierwsze uderzenie") { playing.beats.value }
                 automation.adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL")
@@ -470,29 +473,31 @@ class ProjectWorkflowTest {
     @Test
     fun chosenSoundCanChangeDuringPlaybackAndReturnsOnReopen() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Dźwięk metronomu, Mechaniczny")
-            tap("Dzwonek")
-            awaitNode("Dźwięk metronomu, Dzwonek")
-            tap("Zwiększ tempo o 1 BPM")
-            awaitNode("121 BPM")
-            tap("Uruchom metronom")
-            awaitNode("Wizualizacja metronomu")
-            tap("Dźwięk metronomu, Dzwonek")
-            tap("Cisza")
-            awaitNode("Dźwięk metronomu, Cisza")
-            awaitNode("Wizualizacja metronomu")
-            tap("Zatrzymaj metronom")
+            tap(str(R.string.click_sound, str(R.string.sound_mechanical)))
+            tap(str(R.string.sound_bell))
+            awaitNode(str(R.string.click_sound, str(R.string.sound_bell)))
+            tap(str(R.string.increase_bpm))
+            awaitNode(str(R.string.bpm_value, 121))
+            tap(str(R.string.start_metronome))
+            awaitNode(str(R.string.metronome_visualization))
+            tap(str(R.string.click_sound, str(R.string.sound_bell)))
+            tap(str(R.string.sound_silence))
+            awaitNode(str(R.string.click_sound, str(R.string.sound_silence)))
+            awaitNode(str(R.string.metronome_visualization))
+            tap(str(R.string.stop_metronome))
         }
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitNode("Dźwięk metronomu, Cisza")
-            awaitNode("121 BPM")
+            awaitNode(str(R.string.click_sound, str(R.string.sound_silence)))
+            awaitNode(str(R.string.bpm_value, 121))
         }
 
         val setup = StandaloneSettingsStore(context).load()
         assertEquals(ClickSound.SILENCE, setup.sound)
         assertEquals(121, setup.bpm)
     }
+
+    private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
     private fun swipeSections(open: Boolean) {
         val bounds = Rect().also(checkNotNull(automation.rootInActiveWindow)::getBoundsInScreen)

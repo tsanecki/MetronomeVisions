@@ -45,6 +45,18 @@ class PolyrhythmTest {
     }
 
     @Test
+    fun rendererPlacesThreePulsesAcrossOneFourFourBar() {
+        val beats = mutableListOf<BeatFrame>()
+        val fourFour = MetronomeSetup(polyrhythm = Polyrhythm(PolyrhythmRatio.THREE_OVER_FOUR))
+        val renderer = ClickRenderer(48_000, onBeat = { beats.add(it) }, initialPlan = fourFour.audioSettings())
+        renderer.render(ShortArray(96_001))
+
+        assertEquals(List(5) { it * 24_000L }, beats.map { it.primaryFrame }.distinct())
+        val overlay = beats.distinctBy { it.barIndex to it.overlayIndex }
+        assertEquals(List(4) { it * 32_000L }, overlay.map { it.frame })
+    }
+
+    @Test
     fun rendererPlacesFourPulsesAcrossSevenMainBeats() {
         val beats = mutableListOf<BeatFrame>()
         val seven = setup.copy(

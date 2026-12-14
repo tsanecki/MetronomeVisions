@@ -21,7 +21,7 @@ internal enum class NoteValue(val denominator: Int) {
 internal enum class Swing(private val first: Int, private val pair: Int, val percent: String) {
     STRAIGHT(1, 2, "50"),
     LIGHT(3, 5, "60"),
-    TRIPLET(2, 3, "66,7"),
+    TRIPLET(2, 3, "66.7"),
     SHUFFLE(3, 4, "75");
 
     // Offset of the second eighth, in units of one straight eighth.

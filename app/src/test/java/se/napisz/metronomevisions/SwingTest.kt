@@ -81,7 +81,7 @@ class SwingTest {
         }
         val xpath = XPathFactory.newInstance().newXPath()
         val bars = "/museScore/Score/Staff/Measure"
-        assertEquals("Swing 66,7%", xpath.evaluate("$bars[1]/StaffText/text", xml))
+        assertEquals("Swing 66.7%", xpath.evaluate("$bars[1]/StaffText/text", xml))
         assertEquals("", xpath.evaluate("$bars[2]/StaffText/text", xml))
         assertEquals("Straight", xpath.evaluate("$bars[3]/StaffText/text", xml))
     }

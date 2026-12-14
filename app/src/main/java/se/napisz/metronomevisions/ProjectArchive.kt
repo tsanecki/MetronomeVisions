@@ -25,7 +25,7 @@ internal object ProjectArchive {
             .replace(Regex("""[^\p{L}\p{N} ._-]"""), "_")
             .take(80)
             .trim(' ', '.')
-            .ifEmpty { "projekt" }
+            .ifEmpty { "project" }
         return "$safeName.mvpz"
     }
 

@@ -47,7 +47,7 @@ internal object SongMuseScoreExport {
             val hasOverlay = sections.any { it.setup.activePolyrhythm != null }
             val staffCount = if (hasOverlay) 2 else 1
             for (id in 1..staffCount) {
-                val name = if (staffCount == 1) "" else if (id == 1) "Metronom" else "Polirytm"
+                val name = if (staffCount == 1) "" else if (id == 1) "Metronome" else "Polyrhythm"
                 score.appendLine("    <Part><Staff id=\"$id\"><StaffType group=\"pitched\"/></Staff>" +
                     "<trackName>$name</trackName><Instrument><longName>$name</longName></Instrument></Part>")
             }
