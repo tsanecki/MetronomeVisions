@@ -139,6 +139,9 @@ class MainActivity : ComponentActivity() {
             val userClicks by userClickStore.clicks.collectAsState()
             var updatingClick by remember { mutableStateOf(false) }
             var playbackSettings by remember { mutableStateOf(playbackSettingsStore.load()) }
+            LaunchedEffect(playbackService, playbackSettings.polyrhythmSeparation) {
+                playbackService?.setPolyrhythmSeparation(playbackSettings.polyrhythmSeparation)
+            }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var standalone by remember { mutableStateOf(standaloneStore.load()) }
             var projects by remember { mutableStateOf(projectStore.load()) }
@@ -329,6 +332,7 @@ class MainActivity : ComponentActivity() {
 
             val files = rememberProjectFileActions(
                 userClickStore = userClickStore,
+                polyrhythmSeparation = playbackSettings.polyrhythmSeparation,
                 findProject = { id -> projects.find { it.id == id } },
                 onImported = { imported ->
                     saveProject(imported)

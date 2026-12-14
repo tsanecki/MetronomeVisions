@@ -66,7 +66,12 @@ internal class MetronomePlaybackService : Service() {
         audioManager = getSystemService(AudioManager::class.java)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:metronome")
-        audio = MetronomeAudio(audioManager, resources, (application as MetronomeApplication).userClickStore)
+        audio = MetronomeAudio(
+            audioManager,
+            resources,
+            (application as MetronomeApplication).userClickStore,
+            PlaybackSettingsStore(this).load().polyrhythmSeparation,
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, getString(R.string.playback_notification_channel), NotificationManager.IMPORTANCE_LOW)
@@ -164,6 +169,10 @@ internal class MetronomePlaybackService : Service() {
             foreground = false
         }
         stopSelf()
+    }
+
+    fun setPolyrhythmSeparation(percent: Int) {
+        audio.polyrhythmSeparation = percent
     }
 
     fun clearError() {

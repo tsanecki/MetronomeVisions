@@ -60,6 +60,31 @@ class PolyrhythmTest {
     }
 
     @Test
+    fun separationCanMoveBothRhythmsFromCenterToOppositeChannels() {
+        val sample = shortArrayOf(10_000)
+        val clicks = ClickSamples(regular = sample, accented = sample)
+        val renderer = ClickRenderer(
+            48_000,
+            clickSounds = mapOf(ClickSound.MECHANICAL to clicks, ClickSound.WOODBLOCK to clicks),
+            initialPlan = setup.audioSettings(),
+            stereo = true,
+        )
+        val output = ShortArray(96_000 * 2)
+
+        renderer.render(output, polyrhythmSeparation = 0)
+        assertTrue(output[24_000 * 2] > 0)
+        assertEquals(output[24_000 * 2], output[24_000 * 2 + 1])
+        assertTrue(output[32_000 * 2] > 0)
+        assertEquals(output[32_000 * 2], output[32_000 * 2 + 1])
+
+        renderer.render(output, polyrhythmSeparation = 100)
+        assertTrue(output[24_000 * 2] > 0)
+        assertEquals(0, output[24_000 * 2 + 1].toInt())
+        assertEquals(0, output[32_000 * 2].toInt())
+        assertTrue(output[32_000 * 2 + 1] > 0)
+    }
+
+    @Test
     fun wavePansBothRhythmsAndCentersBarsWithoutPolyrhythm() = runBlocking {
         val poly = setup.copy(polyrhythm = Polyrhythm(PolyrhythmRatio.THREE_OVER_TWO, volume = 100))
         val plain = setup.copy(polyrhythm = null)

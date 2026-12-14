@@ -15,7 +15,12 @@ internal object SongWaveExport {
     fun fileName(project: MetronomeProject, song: MetronomeSong): String =
         songExportFileName(project, song, "wav")
 
-    suspend fun write(song: MetronomeSong, clicks: Map<ClickSound, ClickSamples>, output: File) = withContext(Dispatchers.IO) {
+    suspend fun write(
+        song: MetronomeSong,
+        clicks: Map<ClickSound, ClickSamples>,
+        output: File,
+        polyrhythmSeparation: Int = DEFAULT_POLYRHYTHM_SEPARATION,
+    ) = withContext(Dispatchers.IO) {
         val stereo = if (song.sections.isEmpty()) song.setup.activePolyrhythm != null
             else song.sections.any { it.setup.activePolyrhythm != null }
         val channels = if (stereo) 2 else 1
@@ -40,7 +45,7 @@ internal object SongWaveExport {
             var writtenFrames = 0L
             while (renderer.endFrame == null) {
                 ensureActive()
-                renderer.render(buffer)
+                renderer.render(buffer, polyrhythmSeparation)
                 val frames = renderer.endFrame?.let { (it - writtenFrames).toInt() } ?: blockFrames
                 pcm.asShortBuffer().put(buffer, 0, frames * channels)
                 file.write(pcm.array(), 0, frames * frameBytes)

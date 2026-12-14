@@ -148,11 +148,12 @@ internal class ClickRenderer(
         render(output)
     }
 
-    fun render(output: ShortArray) {
+    fun render(output: ShortArray, polyrhythmSeparation: Int = DEFAULT_POLYRHYTHM_SEPARATION) {
         if (endFrame != null) {
             output.fill(0)
             return
         }
+        val farChannelGain = (100 - polyrhythmSeparation.coerceIn(0, 100)) / 100.0
         // The last beat of a section keeps its full duration up to the next onset.
         val soundingSettings = checkNotNull(plan).settingsAt(soundingBarIndex)
         if (soundingSettings.sound == ClickSound.SILENCE) clickOffset = clickFrames
@@ -244,8 +245,11 @@ internal class ClickRenderer(
             val primary = if (overlayGain > 0) main * 0.75 else main.toDouble()
             val secondary = nextOverlaySample() * 0.55
             if (stereo && overlay != null) {
-                // 30% pan attenuates only the opposite channel.
-                writeFrame(output, index, pcm(primary + secondary * 0.70), pcm(primary * 0.70 + secondary))
+                writeFrame(
+                    output, index,
+                    pcm(primary + secondary * farChannelGain),
+                    pcm(primary * farChannelGain + secondary),
+                )
             } else {
                 val centered = pcm(primary + secondary)
                 writeFrame(output, index, centered, centered)

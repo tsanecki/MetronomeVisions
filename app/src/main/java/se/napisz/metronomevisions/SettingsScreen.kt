@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -31,7 +32,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +86,23 @@ internal fun SettingsScreen(
                     stringResource(R.string.settings_song_transition),
                     settings.songTransition,
                 ) { onSettingsChange(settings.copy(songTransition = it)) }
+                HorizontalDivider()
+                val separationLabel = stringResource(R.string.settings_polyrhythm_separation)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(separationLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.settings_percentage, settings.polyrhythmSeparation),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Slider(
+                        value = settings.polyrhythmSeparation.toFloat(),
+                        onValueChange = { onSettingsChange(settings.copy(polyrhythmSeparation = it.roundToInt())) },
+                        valueRange = 0f..100f,
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = separationLabel },
+                    )
+                }
                 HorizontalDivider()
                 UserClickSettings(userClicks, updatingClick, onImportClick, onRemoveClick)
             }

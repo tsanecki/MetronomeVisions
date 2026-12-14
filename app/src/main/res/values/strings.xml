@@ -102,6 +102,8 @@
     <string name="settings_title">Ustawienia</string>
     <string name="settings_back">Wróć z ustawień</string>
     <string name="settings_playback">Odtwarzanie</string>
+    <string name="settings_polyrhythm_separation">Separacja polirytmów</string>
+    <string name="settings_percentage">%1$d%%</string>
     <string name="settings_section_transition">Przejście do kolejnej sekcji</string>
     <string name="settings_song_transition">Przejście do kolejnego utworu</string>
     <string name="transition_immediate">Natychmiast</string>

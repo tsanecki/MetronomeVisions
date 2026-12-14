@@ -41,6 +41,7 @@ internal data class ProjectFileActions(
 internal fun rememberProjectFileActions(
     findProject: (String) -> MetronomeProject?,
     userClickStore: UserClickStore,
+    polyrhythmSeparation: Int,
     onImported: (MetronomeProject) -> Unit,
 ): ProjectFileActions {
     val context = LocalContext.current
@@ -135,7 +136,9 @@ internal fun rememberProjectFileActions(
                         }
                         custom.prepare(SongWaveExport.SAMPLE_RATE)?.let { put(ClickSound.USER, it) }
                     }
-                    exportSongDocument(uri, "wav") { SongWaveExport.write(song, clicks, it) }
+                    exportSongDocument(uri, "wav") {
+                        SongWaveExport.write(song, clicks, it, polyrhythmSeparation)
+                    }
                 }) { notify(R.string.song_wav_exported) }
             }
         }

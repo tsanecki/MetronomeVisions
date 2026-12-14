@@ -27,7 +27,11 @@ internal class MetronomeAudio(
     private val audioManager: AudioManager,
     resources: Resources,
     private val userClickStore: UserClickStore,
+    initialPolyrhythmSeparation: Int,
 ) {
+    @Volatile
+    var polyrhythmSeparation: Int = initialPolyrhythmSeparation
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "MetronomeAudio") }
 
@@ -171,7 +175,7 @@ internal class MetronomeAudio(
             val buffer = ShortArray(burstFrames * OUTPUT_CHANNELS)
             if (!awaitResume(playback)) return
             playback.applyCommands(renderer)
-            renderer.render(initialBuffer)
+            renderer.render(initialBuffer, polyrhythmSeparation)
             val queued = track.write(initialBuffer, 0, initialBuffer.size, AudioTrack.WRITE_NON_BLOCKING)
             check(queued >= 0) { "AudioTrack prefill failed: $queued" }
             if (!awaitResume(playback)) return
@@ -194,7 +198,7 @@ internal class MetronomeAudio(
                 if (renderer.endFrame?.let { playedFrame >= it } == true) return
 
                 playback.applyCommands(renderer)
-                renderer.render(buffer)
+                renderer.render(buffer, polyrhythmSeparation)
                 write(track, buffer, 0, playback)
                 writtenFrames += burstFrames
             }
