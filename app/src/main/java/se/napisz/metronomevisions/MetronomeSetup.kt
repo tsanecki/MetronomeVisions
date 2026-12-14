@@ -18,6 +18,16 @@ internal enum class NoteValue(val denominator: Int) {
     }
 }
 
+internal enum class Swing(private val first: Int, private val pair: Int, val percent: String) {
+    STRAIGHT(1, 2, "50"),
+    LIGHT(3, 5, "60"),
+    TRIPLET(2, 3, "66,7"),
+    SHUFFLE(3, 4, "75");
+
+    // Offset of the second eighth, in units of one straight eighth.
+    fun delayAt(index: Int): Double = if (index % 2 == 0) 0.0 else (2 * first - pair).toDouble() / pair
+}
+
 internal data class MetronomeSetup(
     val bpm: Int = 120,
     val noteValue: NoteValue = NoteValue.QUARTER,
@@ -25,7 +35,11 @@ internal data class MetronomeSetup(
     val tempoNote: NoteValue = NoteValue.QUARTER,
     val sound: ClickSound = ClickSound.MECHANICAL,
     val polyrhythm: Polyrhythm? = null,
+    val swing: Swing = Swing.STRAIGHT,
 ) {
+    val canSwing: Boolean get() = noteValue == NoteValue.EIGHTH && rhythm.size >= 2
+    val activeSwing: Swing get() = if (canSwing) swing else Swing.STRAIGHT
+
     val activePolyrhythm: Polyrhythm?
         get() = polyrhythm?.takeIf { it.ratio.fits(rhythm.size) }
 
@@ -43,5 +57,6 @@ internal data class MetronomeSetup(
         beats = rhythm,
         sound = sound,
         polyrhythm = activePolyrhythm,
+        swing = activeSwing,
     )
 }

@@ -155,6 +155,12 @@
     <string name="song_musescore_failed">Nie udało się wyeksportować utworu do MuseScore.</string>
 
     <string name="rhythm_options">Opcje rytmu</string>
+    <string name="swing_menu">Swing · %1$s%%</string>
+    <string name="swing_requires_eighths">Swing wymaga pary ósemek</string>
+    <string name="swing_straight">50% · Straight</string>
+    <string name="swing_light">60% · Lekki swing</string>
+    <string name="swing_triplet">66,7% · Swing triolowy</string>
+    <string name="swing_shuffle">75% · Ciężki shuffle</string>
     <string name="polyrhythm_enable">Włącz polirytm</string>
     <string name="polyrhythm_disable">Wyłącz polirytm</string>
     <string name="polyrhythm_unavailable">Żadna proporcja nie mieści się w tym metrum</string>

@@ -89,6 +89,7 @@ internal object ProjectJson {
         .put("rhythm", JSONArray(setup.rhythm.map { it.name }))
         .put("sound", setup.sound.name)
         .apply {
+            if (setup.swing != Swing.STRAIGHT) put("swing", setup.swing.name)
             setup.activePolyrhythm?.let { overlay ->
                 put("polyrhythm", JSONObject()
                     .put("ratio", overlay.ratio.name)
@@ -116,6 +117,7 @@ internal object ProjectJson {
         return MetronomeSetup(
             bpm, noteValue, rhythm, tempoNote, ClickSound.fromStoredName(item.optString("sound")),
             decodePolyrhythm(item.optJSONObject("polyrhythm"), rhythm.size),
+            Swing.entries.find { it.name == item.optString("swing") } ?: Swing.STRAIGHT,
         )
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,12 +55,14 @@ internal fun RhythmStaff(
     userSoundAvailable: Boolean,
     onBeatClick: (Int) -> Unit,
     onPolyrhythmChange: (Polyrhythm?) -> Unit,
+    onSwingChange: (Swing) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val overlay = setup.activePolyrhythm
     val ratios = PolyrhythmRatio.entries.filter { it.fits(setup.rhythm.size) }
     var menuOpen by remember { mutableStateOf(false) }
     var soundMenuOpen by remember { mutableStateOf(false) }
+    var selectingSwing by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = colors.surface),
@@ -70,7 +73,10 @@ internal fun RhythmStaff(
             }
             Box {
                 val description = stringResource(R.string.rhythm_options)
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.semantics {
+                IconButton(onClick = {
+                    selectingSwing = false
+                    menuOpen = true
+                }, modifier = Modifier.semantics {
                     contentDescription = description
                 }) {
                     Canvas(Modifier.size(24.dp)) {
@@ -80,6 +86,22 @@ internal fun RhythmStaff(
                     }
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (selectingSwing) {
+                        SwingOptions(setup.swing) {
+                            onSwingChange(it)
+                            menuOpen = false
+                        }
+                        return@DropdownMenu
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(if (setup.canSwing) stringResource(R.string.swing_menu, setup.swing.percent)
+                                else stringResource(R.string.swing_requires_eighths))
+                        },
+                        enabled = setup.canSwing,
+                        onClick = { selectingSwing = true },
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = {
                             Text(stringResource(if (overlay == null) R.string.polyrhythm_enable else R.string.polyrhythm_disable))
@@ -151,6 +173,24 @@ internal fun RhythmStaff(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SwingOptions(current: Swing, onSelect: (Swing) -> Unit) {
+    for (swing in Swing.entries) {
+        val label = when (swing) {
+            Swing.STRAIGHT -> R.string.swing_straight
+            Swing.LIGHT -> R.string.swing_light
+            Swing.TRIPLET -> R.string.swing_triplet
+            Swing.SHUFFLE -> R.string.swing_shuffle
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(label)) },
+            leadingIcon = { RadioButton(selected = swing == current, onClick = null) },
+            modifier = Modifier.semantics { selected = swing == current },
+            onClick = { onSelect(swing) },
+        )
     }
 }
 

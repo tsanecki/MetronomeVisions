@@ -12,7 +12,6 @@ internal enum class PolyrhythmRatio(val extra: Int, val main: Int) {
 
     fun fits(mainBeats: Int): Boolean = mainBeats % main == 0
     fun pulsesPerBar(mainBeats: Int): Int = mainBeats / main * extra
-    fun firstPulseAtOrAfter(mainIndex: Int): Int = (mainIndex * extra + main - 1) / main
 }
 
 internal data class Polyrhythm(

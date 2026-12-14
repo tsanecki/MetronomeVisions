@@ -86,6 +86,8 @@ internal object SongMuseScoreExport {
             val durationType = setup.noteValue.name.lowercase()
             val sectionTitle = name?.let(::xmlText)
             val overlay = setup.activePolyrhythm
+            val swing = setup.activeSwing
+            val swingChanged = swing != (previous?.activeSwing ?: Swing.STRAIGHT)
             val rest = "<Rest><durationType>measure</durationType><duration z=\"$numerator\" n=\"$denominator\"/></Rest>"
             for (bar in 0 until bars) {
                 coroutine.ensureActive()
@@ -101,6 +103,10 @@ internal object SongMuseScoreExport {
                     }
                     if (sectionTitle != null) {
                         appendLine("        <RehearsalMark><text>$sectionTitle</text></RehearsalMark>")
+                    }
+                    if (swingChanged) {
+                        val marking = if (swing == Swing.STRAIGHT) "Straight" else "Swing ${swing.percent}%"
+                        appendLine("        <StaffText><text>$marking</text></StaffText>")
                     }
                 }
                 when {

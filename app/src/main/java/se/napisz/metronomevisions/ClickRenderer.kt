@@ -1,6 +1,7 @@
 package se.napisz.metronomevisions
 
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -37,6 +38,7 @@ internal data class MetronomeSettings(
     val beats: List<Beat>,
     val sound: ClickSound = ClickSound.MECHANICAL,
     val polyrhythm: Polyrhythm? = null,
+    val swing: Swing = Swing.STRAIGHT,
 ) : PlaybackPlan {
     constructor(bpm: Int, beats: List<Beat>) : this(bpm.toDouble(), beats)
 
@@ -99,7 +101,8 @@ internal class ClickRenderer(
     private var nextBeat = 0.0
     private var nextBeatFrame = 0L
     private var overlay: Polyrhythm? = null
-    private var overlayMainIndex = 0
+    private var overlayBarStart = 0.0
+    private var scheduledBeatDelay = 0.0
     private var nextOverlayIndex = 0
     private var overlayLimit = 0
     private var nextOverlayFrame = Long.MAX_VALUE
@@ -135,7 +138,7 @@ internal class ClickRenderer(
     fun queueTransition(transition: BarTransition) {
         pendingTransition = transition
         val beatsAfterNext = if (beatInBar == 0) 0 else beatsPerBar - beatInBar
-        val framesLeft = nextBeat - frame + beatsAfterNext * scheduledFramesPerBeat
+        val framesLeft = nextBeat - frame + (beatsAfterNext - scheduledBeatDelay) * scheduledFramesPerBeat
         if (framesLeft >= 1.0) {
             val destination = transition.destination
             val cue = destination?.plan?.cueAt(destination.barIndex)
@@ -160,7 +163,9 @@ internal class ClickRenderer(
         val framesPerBeat = sampleRate * 60.0 / soundingSettings.bpm
         if (framesPerBeat != scheduledFramesPerBeat && frame < nextBeatFrame) {
             // Keep the current position within the beat when the tempo changes.
-            nextBeat = frame + (nextBeat - frame) * framesPerBeat / scheduledFramesPerBeat
+            val scale = framesPerBeat / scheduledFramesPerBeat
+            nextBeat = frame + (nextBeat - frame) * scale
+            overlayBarStart = frame + (overlayBarStart - frame) * scale
             nextBeatFrame = nextBeat.roundToLong()
             limitClick(nextBeatFrame - frame)
         }
@@ -190,13 +195,13 @@ internal class ClickRenderer(
                 val settings = currentPlan.settingsAt(barIndex)
                 val beats = settings.beats
                 scheduledFramesPerBeat = sampleRate * 60.0 / settings.bpm
-                val useShortClick = scheduledFramesPerBeat < regularClick.size
                 val samples = clickSounds[settings.sound]
                     ?: clickSounds[ClickSound.MECHANICAL].takeIf { settings.sound == ClickSound.USER }
                 if (beatsPerBar != beats.size) {
                     if (beatInBar != 0) barIndex++
                     beatsPerBar = beats.size
                     beatInBar = 0
+                    scheduledBeatDelay = 0.0
                 }
                 if (beatInBar == 0) {
                     beginCue(currentPlan.cueBeforeNextSection(barIndex), scheduledFramesPerBeat * beatsPerBar)
@@ -204,15 +209,23 @@ internal class ClickRenderer(
                 val beat = beats[beatInBar]
                 soundingBarIndex = barIndex
                 val activeOverlay = settings.polyrhythm?.takeIf { it.ratio.fits(beatsPerBar) }
+                val ratio = activeOverlay?.ratio
+                val beatPosition = beatInBar + scheduledBeatDelay
+                overlayBarStart = nextBeat - beatPosition * scheduledFramesPerBeat
+                if (beatInBar == 0 || ratio != overlay?.ratio) {
+                    nextOverlayIndex = ratio?.let { ceil(beatPosition * it.extra / it.main).toInt() } ?: 0
+                    overlayLimit = ratio?.pulsesPerBar(beatsPerBar) ?: 0
+                }
                 if (activeOverlay != overlay) {
                     overlay = activeOverlay
                     overlayOffset = overlayFrames
                     overlayGain = (activeOverlay?.takeUnless { it.sound == ClickSound.SILENCE }?.volume ?: 0) / 100.0
                 }
-                val ratio = activeOverlay?.ratio
-                overlayMainIndex = beatInBar
-                nextOverlayIndex = ratio?.firstPulseAtOrAfter(beatInBar) ?: 0
-                overlayLimit = ratio?.firstPulseAtOrAfter(beatInBar + 1) ?: 0
+
+                val nextIndex = (beatInBar + 1) % beatsPerBar
+                val nextDelay = settings.swing.delayAt(nextIndex)
+                val framesToNext = (1 + nextDelay - scheduledBeatDelay) * scheduledFramesPerBeat
+                val useShortClick = framesToNext < regularClick.size
                 if (onBeat != null) {
                     val previousOverlay = playedBeat?.takeIf { beatInBar != 0 && activeOverlay != null }
                     playedBeat = BeatFrame(
@@ -228,11 +241,12 @@ internal class ClickRenderer(
                     else -> samples?.regular ?: if (useShortClick) shortRegularClick else regularClick
                 }
                 clickOffset = 0
-                beatInBar = (beatInBar + 1) % beatsPerBar
+                beatInBar = nextIndex
                 if (beatInBar == 0) barIndex = currentPlan.nextBarAfter(barIndex)
 
                 // Carry fractional frames so rounding never accumulates into tempo drift.
-                nextBeat += scheduledFramesPerBeat
+                scheduledBeatDelay = nextDelay
+                nextBeat += framesToNext
                 nextBeatFrame = nextBeat.roundToLong()
                 limitClick(nextBeatFrame - frame)
                 updateOverlayFrame()
@@ -261,9 +275,9 @@ internal class ClickRenderer(
     private fun updateOverlayFrame() {
         val ratio = overlay?.ratio
         nextOverlayFrame = if (ratio == null || nextOverlayIndex >= overlayLimit) Long.MAX_VALUE else {
-            // Derive each onset from the same unrounded beat clock as the main rhythm.
-            val offset = (nextOverlayIndex * ratio.main - overlayMainIndex * ratio.extra).toDouble() / ratio.extra
-            (nextBeat + (offset - 1) * scheduledFramesPerBeat).roundToLong()
+            // The overlay follows the straight bar grid even when the primary eighths swing.
+            val offset = nextOverlayIndex.toDouble() * ratio.main / ratio.extra
+            (overlayBarStart + offset * scheduledFramesPerBeat).roundToLong()
         }
     }
 

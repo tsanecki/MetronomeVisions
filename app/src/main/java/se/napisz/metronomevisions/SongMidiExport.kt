@@ -107,10 +107,12 @@ internal object SongMidiExport {
         val beatTicks = 4 * ticksPerQuarter / setup.noteValue.denominator
         val pulses = buildList {
             if (setup.sound != ClickSound.SILENCE) {
+                val swing = setup.activeSwing
                 for ((index, beat) in setup.rhythm.withIndex()) {
                     if (beat != Beat.REST) {
                         val note = if (beat == Beat.ACCENT) Note(ACCENT_NOTE, 115) else Note(CLICK_NOTE, 88)
-                        add(index * beatTicks to note)
+                        val tick = index * beatTicks + (swing.delayAt(index) * beatTicks).roundToInt()
+                        add(tick to note)
                     }
                 }
             }
