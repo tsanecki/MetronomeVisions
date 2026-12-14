@@ -1,16 +1,32 @@
 package se.napisz.metronomevisions
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,67 +42,170 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 @Composable
-internal fun RhythmStaff(beats: List<Beat>, noteValue: NoteValue, onBeatClick: (Int) -> Unit) {
+internal fun RhythmStaff(
+    setup: MetronomeSetup,
+    userSoundAvailable: Boolean,
+    onBeatClick: (Int) -> Unit,
+    onPolyrhythmChange: (Polyrhythm?) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val changeLabel = stringResource(R.string.rhythm_change_beat)
+    val overlay = setup.activePolyrhythm
+    val ratios = PolyrhythmRatio.entries.filter { it.fits(setup.rhythm.size) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var soundMenuOpen by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            beats.forEachIndexed { index, beat ->
-                val positionLabel = stringResource(R.string.rhythm_beat_position, index + 1)
-                val stateLabel = stringResource(
-                    when (beat) {
-                        Beat.ACCENT -> R.string.rhythm_accented
-                        Beat.REGULAR -> R.string.rhythm_regular
-                        Beat.REST -> R.string.rhythm_rest
-                    },
-                )
-                val symbolColor = when (beat) {
-                    Beat.ACCENT -> colors.tertiary
-                    Beat.REGULAR -> colors.onSurface
-                    Beat.REST -> colors.onSurfaceVariant
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                RhythmSymbols(setup.rhythm, setup.noteValue, R.string.rhythm_beat_position, onBeatClick)
+            }
+            Box {
+                val description = stringResource(R.string.rhythm_options)
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.semantics {
+                    contentDescription = description
+                }) {
+                    Canvas(Modifier.size(24.dp)) {
+                        for (dot in -1..1) {
+                            drawCircle(colors.onSurface, size.width * 0.075f, center + Offset(dot * size.width / 4f, 0f))
+                        }
+                    }
                 }
-                Canvas(
-                    modifier = Modifier
-                        .size(width = 48.dp, height = 60.dp)
-                        .clickable(role = Role.Button, onClickLabel = changeLabel) { onBeatClick(index) }
-                        .semantics {
-                            contentDescription = positionLabel
-                            stateDescription = stateLabel
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(if (overlay == null) R.string.polyrhythm_enable else R.string.polyrhythm_disable))
                         },
-                ) {
-                    scale(size.width / 48, size.height / 60, pivot = Offset.Zero) {
-                        val staffColor = colors.onSurface.copy(alpha = 0.30f)
-                        repeat(5) { line ->
-                            val y = 24f + 5 * line
-                            drawLine(staffColor, Offset(0f, y), Offset(48f, y), strokeWidth = 0.8f)
+                        enabled = overlay != null || ratios.isNotEmpty(),
+                        onClick = {
+                            menuOpen = false
+                            onPolyrhythmChange(if (overlay == null) Polyrhythm(ratios.first()) else null)
+                        },
+                    )
+                    if (ratios.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.polyrhythm_unavailable)) },
+                            enabled = false,
+                            onClick = {},
+                        )
+                    }
+                    if (overlay != null) {
+                        for (ratio in ratios) {
+                            DropdownMenuItem(
+                                text = { Text(ratio.label) },
+                                modifier = Modifier.semantics { selected = ratio == overlay.ratio },
+                                onClick = {
+                                    menuOpen = false
+                                    onPolyrhythmChange(overlay.withRatio(ratio))
+                                },
+                            )
                         }
-                        if (index == beats.lastIndex) {
-                            drawLine(staffColor, Offset(47f, 24f), Offset(47f, 44f), strokeWidth = 1.4f)
+                    }
+                }
+            }
+        }
+        if (overlay != null) {
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.polyrhythm_ratio, overlay.ratio.label), Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { soundMenuOpen = true }) {
+                            Text(stringResource(overlay.sound.labelId))
                         }
-
-                        if (beat == Beat.REST) {
-                            drawRest(noteValue, symbolColor)
-                        } else {
-                            drawNote(noteValue, symbolColor, colors.surface)
-                            if (beat == Beat.ACCENT) {
-                                val accent = Path().apply {
-                                    moveTo(20f, 6f)
-                                    lineTo(29f, 9.5f)
-                                    lineTo(20f, 13f)
-                                }
-                                drawPath(accent, symbolColor, style = Stroke(1.7f, cap = StrokeCap.Round))
+                        DropdownMenu(expanded = soundMenuOpen, onDismissRequest = { soundMenuOpen = false }) {
+                            for (sound in ClickSound.entries.filter { it != ClickSound.USER || userSoundAvailable }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(sound.labelId)) },
+                                    onClick = {
+                                        soundMenuOpen = false
+                                        onPolyrhythmChange(overlay.copy(sound = sound))
+                                    },
+                                )
                             }
+                        }
+                    }
+                }
+                RhythmSymbols(overlay.rhythm, setup.noteValue, R.string.polyrhythm_beat_position) { position ->
+                    val beats = overlay.rhythm.toMutableList()
+                    beats[position] = beats[position].next()
+                    onPolyrhythmChange(overlay.copy(rhythm = beats))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val volumeLabel = stringResource(R.string.polyrhythm_volume)
+                    Text(volumeLabel, modifier = Modifier.padding(end = 12.dp))
+                    Slider(
+                        value = overlay.volume.toFloat(),
+                        onValueChange = { onPolyrhythmChange(overlay.copy(volume = it.roundToInt())) },
+                        valueRange = 0f..100f,
+                        modifier = Modifier.weight(1f).semantics { contentDescription = volumeLabel },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RhythmSymbols(beats: List<Beat>, noteValue: NoteValue, @StringRes label: Int, onBeatClick: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val changeLabel = stringResource(R.string.rhythm_change_beat)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        beats.forEachIndexed { index, beat ->
+            val positionLabel = stringResource(label, index + 1)
+            val stateLabel = stringResource(
+                when (beat) {
+                    Beat.ACCENT -> R.string.rhythm_accented
+                    Beat.REGULAR -> R.string.rhythm_regular
+                    Beat.REST -> R.string.rhythm_rest
+                },
+            )
+            val symbolColor = when (beat) {
+                Beat.ACCENT -> colors.tertiary
+                Beat.REGULAR -> colors.onSurface
+                Beat.REST -> colors.onSurfaceVariant
+            }
+            Canvas(
+                modifier = Modifier
+                    .size(width = 48.dp, height = 60.dp)
+                    .clickable(role = Role.Button, onClickLabel = changeLabel) { onBeatClick(index) }
+                    .semantics {
+                        contentDescription = positionLabel
+                        stateDescription = stateLabel
+                    },
+            ) {
+                scale(size.width / 48, size.height / 60, pivot = Offset.Zero) {
+                    val staffColor = colors.onSurface.copy(alpha = 0.30f)
+                    repeat(5) { line ->
+                        val y = 24f + 5 * line
+                        drawLine(staffColor, Offset(0f, y), Offset(48f, y), strokeWidth = 0.8f)
+                    }
+                    if (index == beats.lastIndex) {
+                        drawLine(staffColor, Offset(47f, 24f), Offset(47f, 44f), strokeWidth = 1.4f)
+                    }
+
+                    if (beat == Beat.REST) {
+                        drawRest(noteValue, symbolColor)
+                    } else {
+                        drawNote(noteValue, symbolColor, colors.surface)
+                        if (beat == Beat.ACCENT) {
+                            val accent = Path().apply {
+                                moveTo(20f, 6f)
+                                lineTo(29f, 9.5f)
+                                lineTo(20f, 13f)
+                            }
+                            drawPath(accent, symbolColor, style = Stroke(1.7f, cap = StrokeCap.Round))
                         }
                     }
                 }
@@ -94,7 +213,6 @@ internal fun RhythmStaff(beats: List<Beat>, noteValue: NoteValue, onBeatClick: (
         }
     }
 }
-
 @Composable
 internal fun TempoNoteGlyph(noteValue: NoteValue) {
     val colors = MaterialTheme.colorScheme

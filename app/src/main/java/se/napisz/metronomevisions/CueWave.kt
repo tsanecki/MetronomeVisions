@@ -38,13 +38,15 @@ internal object CueWave {
 internal const val PCM_WAVE_HEADER_BYTES = 44
 internal const val MAX_PCM_WAVE_DATA_BYTES = 0xffff_ffffL - (PCM_WAVE_HEADER_BYTES - 8)
 
-internal fun pcmWaveHeader(sampleRate: Int, pcmBytes: Long): ByteArray {
-    require(pcmBytes in 0..MAX_PCM_WAVE_DATA_BYTES && pcmBytes % Short.SIZE_BYTES == 0L)
+internal fun pcmWaveHeader(sampleRate: Int, pcmBytes: Long, channels: Int = 1): ByteArray {
+    require(channels in 1..2)
+    val frameBytes = channels * Short.SIZE_BYTES
+    require(pcmBytes in 0..MAX_PCM_WAVE_DATA_BYTES && pcmBytes % frameBytes == 0L)
     return ByteBuffer.allocate(PCM_WAVE_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
         .put("RIFF".encodeToByteArray()).putInt((PCM_WAVE_HEADER_BYTES - 8 + pcmBytes).toInt())
         .put("WAVEfmt ".encodeToByteArray()).putInt(16)
-        .putShort(1).putShort(1).putInt(sampleRate)
-        .putInt(sampleRate * Short.SIZE_BYTES).putShort(Short.SIZE_BYTES.toShort()).putShort(16)
+        .putShort(1).putShort(channels.toShort()).putInt(sampleRate)
+        .putInt(sampleRate * frameBytes).putShort(frameBytes.toShort()).putShort(16)
         .put("data".encodeToByteArray()).putInt(pcmBytes.toInt())
         .array()
 }

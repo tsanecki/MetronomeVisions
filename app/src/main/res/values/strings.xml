@@ -152,4 +152,11 @@
     <string name="song_musescore_exported">Zapisano plik MuseScore.</string>
     <string name="song_musescore_failed">Nie udało się wyeksportować utworu do MuseScore.</string>
 
+    <string name="rhythm_options">Opcje rytmu</string>
+    <string name="polyrhythm_enable">Włącz polirytm</string>
+    <string name="polyrhythm_disable">Wyłącz polirytm</string>
+    <string name="polyrhythm_unavailable">Żadna proporcja nie mieści się w tym metrum</string>
+    <string name="polyrhythm_ratio">Polirytm %1$s</string>
+    <string name="polyrhythm_beat_position">Uderzenie polirytmu %1$d</string>
+    <string name="polyrhythm_volume">Głośność polirytmu</string>
 </resources>

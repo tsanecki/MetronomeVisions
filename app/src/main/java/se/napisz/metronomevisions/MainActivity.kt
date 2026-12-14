@@ -467,9 +467,8 @@ class MainActivity : ComponentActivity() {
                                 onTempoNoteChange = { updateSetup(setup.copy(tempoNote = it)) },
                                 onSoundChange = { updateSetup(setup.copy(sound = it)) },
                                 userSoundAvailable = userClicks.available,
-                                onBeatsPerBarChange = { count ->
-                                    updateSetup(setup.copy(rhythm = List(count) { setup.rhythm.getOrNull(it) ?: Beat.REGULAR }))
-                                },
+                                onBeatsPerBarChange = { updateSetup(setup.withBeatCount(it)) },
+                                onPolyrhythmChange = { updateSetup(setup.copy(polyrhythm = it)) },
                                 onBeatClick = { position ->
                                     updateSetup(setup.copy(rhythm = setup.rhythm.mapIndexed { index, beat ->
                                         if (index == position) beat.next() else beat
@@ -551,6 +550,7 @@ private fun MetronomeScreen(
     userSoundAvailable: Boolean = false,
     onBeatsPerBarChange: (Int) -> Unit,
     onBeatClick: (Int) -> Unit,
+    onPolyrhythmChange: (Polyrhythm?) -> Unit = {},
     onNoteValueChange: (NoteValue) -> Unit,
     onPreviousSong: (() -> Unit)? = null,
     onNextSong: (() -> Unit)? = null,
@@ -726,7 +726,7 @@ private fun MetronomeScreen(
                         MeterControl(setup.rhythm.size, setup.noteValue, onBeatsPerBarChange, onNoteValueChange)
                         TapTempoButton(onBpmChange)
                     }
-                    RhythmStaff(setup.rhythm, setup.noteValue, onBeatClick)
+                    RhythmStaff(setup, userSoundAvailable, onBeatClick, onPolyrhythmChange)
                 } else {
                     key(playback) {
                         val playedBeat by playback.collectAsState()

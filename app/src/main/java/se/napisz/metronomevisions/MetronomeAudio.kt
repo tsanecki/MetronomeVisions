@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val OUTPUT_CHANNELS = 2
+private const val PCM_FRAME_BYTES = OUTPUT_CHANNELS * Short.SIZE_BYTES
+
 internal class MetronomeAudio(
     private val audioManager: AudioManager,
     resources: Resources,
@@ -146,25 +149,26 @@ internal class MetronomeAudio(
             ?.toIntOrNull()?.takeIf { it > 0 } ?: (sampleRate / 200)
         val minBytes = AudioTrack.getMinBufferSize(
             sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
         check(minBytes > 0) { "Unsupported output format: ${sampleRate} Hz" }
 
-        val track = createTrack(sampleRate, maxOf(minBytes, burstFrames * Short.SIZE_BYTES * 4))
+        val track = createTrack(sampleRate, maxOf(minBytes, burstFrames * PCM_FRAME_BYTES * 4))
         val position = AudioPlaybackPosition(sampleRate)
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED)
-            track.setBufferSizeInFrames(maxOf(minBytes / Short.SIZE_BYTES, burstFrames * 2))
+            track.setBufferSizeInFrames(maxOf(minBytes / PCM_FRAME_BYTES, burstFrames * 2))
 
             track.addOnRoutingChangedListener(position, mainHandler)
             val timeline = BeatTimeline()
             val renderer = ClickRenderer(
                 track.sampleRate, timeline::enqueue, clicksForRate(track.sampleRate),
-                playback.start.barIndex, playback.start.plan,
+                playback.start.barIndex, playback.start.plan, stereo = true,
             )
-            val initialBuffer = ShortArray(track.bufferSizeInFrames)
-            val buffer = ShortArray(burstFrames)
+            val initialFrames = track.bufferSizeInFrames
+            val initialBuffer = ShortArray(initialFrames * OUTPUT_CHANNELS)
+            val buffer = ShortArray(burstFrames * OUTPUT_CHANNELS)
             if (!awaitResume(playback)) return
             playback.applyCommands(renderer)
             renderer.render(initialBuffer)
@@ -174,7 +178,7 @@ internal class MetronomeAudio(
 
             track.play()
             write(track, initialBuffer, queued, playback)
-            var writtenFrames = initialBuffer.size.toLong()
+            var writtenFrames = initialFrames.toLong()
             while (activePlayback === playback) {
                 if (playback.pauseGate != null) {
                     track.pause()
@@ -192,7 +196,7 @@ internal class MetronomeAudio(
                 playback.applyCommands(renderer)
                 renderer.render(buffer)
                 write(track, buffer, 0, playback)
-                writtenFrames += buffer.size
+                writtenFrames += burstFrames
             }
         } finally {
             try {
@@ -248,7 +252,7 @@ internal class MetronomeAudio(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build(),
             )
             .setTransferMode(AudioTrack.MODE_STREAM)

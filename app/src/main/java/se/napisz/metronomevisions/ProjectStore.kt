@@ -88,6 +88,15 @@ internal object ProjectJson {
         .put("tempoDenominator", setup.tempoNote.denominator)
         .put("rhythm", JSONArray(setup.rhythm.map { it.name }))
         .put("sound", setup.sound.name)
+        .apply {
+            setup.activePolyrhythm?.let { overlay ->
+                put("polyrhythm", JSONObject()
+                    .put("ratio", overlay.ratio.name)
+                    .put("rhythm", JSONArray(overlay.rhythm.map { it.name }))
+                    .put("sound", overlay.sound.name)
+                    .put("volume", overlay.volume))
+            }
+        }
 
     fun decodeSetup(item: JSONObject): MetronomeSetup {
         val beats = item.getJSONArray("rhythm")
@@ -104,7 +113,26 @@ internal object ProjectJson {
             val beat = beats.getString(position)
             Beat.entries.find { it.name == beat } ?: throw JSONException("Invalid beat $position")
         }
-        return MetronomeSetup(bpm, noteValue, rhythm, tempoNote, ClickSound.fromStoredName(item.optString("sound")))
+        return MetronomeSetup(
+            bpm, noteValue, rhythm, tempoNote, ClickSound.fromStoredName(item.optString("sound")),
+            decodePolyrhythm(item.optJSONObject("polyrhythm"), rhythm.size),
+        )
+    }
+
+    private fun decodePolyrhythm(item: JSONObject?, mainBeats: Int): Polyrhythm? {
+        if (item == null) return null
+        val ratio = PolyrhythmRatio.entries.find { it.name == item.optString("ratio") && it.fits(mainBeats) }
+            ?: return null
+        val defaults = defaultBeats(ratio.extra)
+        val beats = item.optJSONArray("rhythm")
+        val rhythm = List(ratio.extra) { index ->
+            Beat.entries.find { it.name == beats?.optString(index) } ?: defaults[index]
+        }
+        return Polyrhythm(
+            ratio, rhythm,
+            if (item.has("sound")) ClickSound.fromStoredName(item.optString("sound")) else ClickSound.WOODBLOCK,
+            item.optInt("volume", 65).coerceIn(0, 100),
+        )
     }
 
     private fun encodeSections(sections: List<SongSection>, cuePath: ((Int) -> String)?): JSONArray {

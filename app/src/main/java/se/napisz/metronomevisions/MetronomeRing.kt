@@ -42,7 +42,7 @@ internal fun MetronomeRing(beatCount: Int, playedBeat: BeatFrame?) {
     val description = stringResource(R.string.metronome_visualization)
     val beatDescription = playedBeat?.let { stringResource(R.string.visualization_beat, it.index + 1, beatCount) }
 
-    LaunchedEffect(playedBeat) {
+    LaunchedEffect(playedBeat?.primaryFrame) {
         pulse.snapTo(0f)
         if (playedBeat?.beat == Beat.ACCENT) {
             pulse.animateTo(1f, tween(durationMillis = 30, easing = FastOutSlowInEasing))
@@ -74,6 +74,28 @@ internal fun MetronomeRing(beatCount: Int, playedBeat: BeatFrame?) {
                 Beat.ACCENT -> colors.tertiary
                 Beat.REST -> colors.onSurfaceVariant
                 else -> colors.primary
+            }
+
+            val overlayCount = playedBeat?.overlayBeatsPerBar ?: 0
+            if (overlayCount > 0) {
+                val innerSize = size.minDimension * 0.38f
+                val innerAngle = 360f / overlayCount
+                val innerHighlight = when (playedBeat?.overlayBeat) {
+                    Beat.ACCENT -> colors.tertiary
+                    Beat.REST -> colors.onSurfaceVariant
+                    else -> colors.onSurface
+                }
+                repeat(overlayCount) { index ->
+                    drawArc(
+                        color = if (index == playedBeat?.overlayIndex) innerHighlight else colors.secondary,
+                        startAngle = -90f + (index - 0.5f) * innerAngle + 1f,
+                        sweepAngle = innerAngle - 2f,
+                        useCenter = false,
+                        topLeft = center - Offset(innerSize / 2f, innerSize / 2f),
+                        size = Size(innerSize, innerSize),
+                        style = Stroke(size.minDimension * 0.046f),
+                    )
+                }
             }
 
             val intensity = pulse.value

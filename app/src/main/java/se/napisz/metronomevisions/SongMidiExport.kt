@@ -16,14 +16,20 @@ internal object SongMidiExport {
     private const val PERCUSSION_CHANNEL = 9
     private const val CLICK_NOTE = 33
     private const val ACCENT_NOTE = 34
+    private const val OVERLAY_CLICK_NOTE = 77
+    private const val OVERLAY_ACCENT_NOTE = 76
 
     fun fileName(project: MetronomeProject, song: MetronomeSong): String =
         songExportFileName(project, song, "mid")
 
     suspend fun write(song: MetronomeSong, file: File) {
-        val sections = song.sections.map { Segment(it.name, it.setup, it.repeats.toLong()) }
-            .ifEmpty { listOf(Segment(null, song.setup, DEFAULT_SONG_EXPORT_BARS)) }
-        val minimumNoteBytes = sections.sumOf { it.soundingBeats.size * it.bars * 8 }
+        val setups = song.sections.map { it.setup }.ifEmpty { listOf(song.setup) }
+        // 480 PPQ divides the existing subdivisions, but seven needs another factor.
+        val tickScale = if (setups.any { it.activePolyrhythm?.ratio?.extra == 7 }) 7 else 1
+        val ticksPerQuarter = TICKS_PER_QUARTER * tickScale
+        val sections = song.sections.map { Segment(it.name, it.setup, it.repeats.toLong(), ticksPerQuarter) }
+            .ifEmpty { listOf(Segment(null, song.setup, DEFAULT_SONG_EXPORT_BARS, ticksPerQuarter)) }
+        val minimumNoteBytes = sections.sumOf { it.pulses.sumOf { group -> group.value.size } * it.bars * 8 }
         if (minimumNoteBytes > MAX_TRACK_BYTES) throw IOException("Song is too long for a MIDI file")
 
         DataOutputStream(file.outputStream().buffered()).use { output ->
@@ -31,7 +37,7 @@ internal object SongMidiExport {
             output.writeInt(6)
             output.writeShort(0) // Format 0: a single track containing both music and metadata.
             output.writeShort(1)
-            output.writeShort(TICKS_PER_QUARTER)
+            output.writeShort(ticksPerQuarter)
             output.writeBytes("MTrk")
             output.writeInt(0) // Fill in the track size after writing its events.
 
@@ -47,7 +53,7 @@ internal object SongMidiExport {
                 val setup = section.setup
                 val denominator = setup.noteValue.denominator
                 val numerator = setup.rhythm.size
-                val beatTicks = 4 * TICKS_PER_QUARTER / denominator
+                val beatTicks = section.beatTicks
                 val barTicks = beatTicks * numerator
                 val tempo = (60_000_000.0 * setup.tempoNote.denominator / (setup.bpm * 4)).roundToInt()
                 if (tempo != previousTempo) {
@@ -70,13 +76,15 @@ internal object SongMidiExport {
                 }
                 section.name?.let { track.meta(barTick, 0x06, it.encodeToByteArray()) }
 
-                if (section.soundingBeats.isNotEmpty()) {
-                    val noteTicks = minOf(beatTicks / 2, 24)
+                if (section.pulses.isNotEmpty()) {
                     for (bar in 0 until section.bars) {
                         coroutine.ensureActive()
                         val start = barTick + bar * barTicks
-                        for ((index, beat) in section.soundingBeats) {
-                            track.click(start + index * beatTicks, noteTicks, beat == Beat.ACCENT)
+                        for ((index, group) in section.pulses.withIndex()) {
+                            val (offset, notes) = group
+                            val next = section.pulses.getOrNull(index + 1)?.key ?: barTicks
+                            val duration = minOf(beatTicks / 2, 24 * tickScale, next - offset)
+                            track.clicks(start + offset, duration, notes)
                         }
                     }
                 }
@@ -93,9 +101,32 @@ internal object SongMidiExport {
         }
     }
 
-    private class Segment(val name: String?, val setup: MetronomeSetup, val bars: Long) {
-        val soundingBeats = if (setup.sound == ClickSound.SILENCE) emptyList() else
-            setup.rhythm.withIndex().filter { it.value != Beat.REST }
+    private data class Note(val key: Int, val velocity: Int)
+
+    private class Segment(val name: String?, val setup: MetronomeSetup, val bars: Long, ticksPerQuarter: Int) {
+        val beatTicks = 4 * ticksPerQuarter / setup.noteValue.denominator
+        val pulses = buildList {
+            if (setup.sound != ClickSound.SILENCE) {
+                for ((index, beat) in setup.rhythm.withIndex()) {
+                    if (beat != Beat.REST) {
+                        val note = if (beat == Beat.ACCENT) Note(ACCENT_NOTE, 115) else Note(CLICK_NOTE, 88)
+                        add(index * beatTicks to note)
+                    }
+                }
+            }
+            val overlay = setup.activePolyrhythm
+            if (overlay != null && overlay.sound != ClickSound.SILENCE && overlay.volume > 0) {
+                val ratio = overlay.ratio
+                for (index in 0 until ratio.pulsesPerBar(setup.rhythm.size)) {
+                    val beat = overlay.beatAt(index)
+                    if (beat != Beat.REST) {
+                        val key = if (beat == Beat.ACCENT) OVERLAY_ACCENT_NOTE else OVERLAY_CLICK_NOTE
+                        val velocity = ((if (beat == Beat.ACCENT) 115 else 88) * overlay.volume / 100).coerceAtLeast(1)
+                        add(index * ratio.main * beatTicks / ratio.extra to Note(key, velocity))
+                    }
+                }
+            }
+        }.groupBy({ it.first }, { it.second }).toSortedMap().entries.toList()
     }
 
     private class MidiTrack(private val output: DataOutputStream) {
@@ -109,16 +140,19 @@ internal object SongMidiExport {
             output.write(data)
         }
 
-        fun click(tick: Long, duration: Int, accent: Boolean) {
-            val note = if (accent) ACCENT_NOTE else CLICK_NOTE
-            writeDelta(tick)
-            output.writeByte(0x90 or PERCUSSION_CHANNEL)
-            output.writeByte(note)
-            output.writeByte(if (accent) 115 else 88)
-            writeDelta(tick + duration)
-            output.writeByte(0x80 or PERCUSSION_CHANNEL)
-            output.writeByte(note)
-            output.writeByte(0)
+        fun clicks(tick: Long, duration: Int, notes: List<Note>) {
+            for (note in notes) {
+                writeDelta(tick)
+                output.writeByte(0x90 or PERCUSSION_CHANNEL)
+                output.writeByte(note.key)
+                output.writeByte(note.velocity)
+            }
+            for (note in notes) {
+                writeDelta(tick + duration)
+                output.writeByte(0x80 or PERCUSSION_CHANNEL)
+                output.writeByte(note.key)
+                output.writeByte(0)
+            }
         }
 
         private fun writeDelta(tick: Long) {
